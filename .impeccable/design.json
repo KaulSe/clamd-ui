@@ -1,0 +1,417 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T21:28:59.559518+00:00",
+  "title": "Design System: ClamAV UI",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0.0)",
+          "oklch(26% 0.0000 0.0)",
+          "oklch(38% 0.0000 0.0)",
+          "oklch(49% 0.0000 0.0)",
+          "oklch(61% 0.0000 0.0)",
+          "oklch(72% 0.0000 0.0)",
+          "oklch(84% 0.0000 0.0)",
+          "oklch(95% 0.0000 0.0)"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Paper Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0061 267.8)",
+          "oklch(26% 0.0106 267.8)",
+          "oklch(38% 0.0155 267.8)",
+          "oklch(49% 0.0199 267.8)",
+          "oklch(61% 0.0176 267.8)",
+          "oklch(72% 0.0126 267.8)",
+          "oklch(84% 0.0072 267.8)",
+          "oklch(95% 0.0023 267.8)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "tonalRamp": [
+          "oklch(15% 0.0026 264.5)",
+          "oklch(26% 0.0045 264.5)",
+          "oklch(38% 0.0066 264.5)",
+          "oklch(49% 0.0085 264.5)",
+          "oklch(61% 0.0075 264.5)",
+          "oklch(72% 0.0054 264.5)",
+          "oklch(84% 0.0031 264.5)",
+          "oklch(95% 0.0010 264.5)"
+        ]
+      },
+      "rail-dark": {
+        "role": "neutral",
+        "displayName": "Rail Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0063 267.6)",
+          "oklch(26% 0.0110 267.6)",
+          "oklch(38% 0.0160 267.6)",
+          "oklch(49% 0.0207 267.6)",
+          "oklch(61% 0.0183 267.6)",
+          "oklch(72% 0.0131 267.6)",
+          "oklch(84% 0.0075 267.6)",
+          "oklch(95% 0.0023 267.6)"
+        ]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Tint",
+        "tonalRamp": [
+          "oklch(15% 0.0039 262.4)",
+          "oklch(26% 0.0068 262.4)",
+          "oklch(38% 0.0100 262.4)",
+          "oklch(49% 0.0129 262.4)",
+          "oklch(61% 0.0114 262.4)",
+          "oklch(72% 0.0082 262.4)",
+          "oklch(84% 0.0047 262.4)",
+          "oklch(95% 0.0015 262.4)"
+        ]
+      },
+      "tint-dark": {
+        "role": "primary",
+        "displayName": "Tint Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0141 263.5)",
+          "oklch(26% 0.0245 263.5)",
+          "oklch(38% 0.0358 263.5)",
+          "oklch(49% 0.0461 263.5)",
+          "oklch(61% 0.0408 263.5)",
+          "oklch(72% 0.0293 263.5)",
+          "oklch(84% 0.0167 263.5)",
+          "oklch(95% 0.0052 263.5)"
+        ]
+      },
+      "selection": {
+        "role": "primary",
+        "displayName": "Selection",
+        "tonalRamp": [
+          "oklch(15% 0.0104 266.0)",
+          "oklch(26% 0.0181 266.0)",
+          "oklch(38% 0.0264 266.0)",
+          "oklch(49% 0.0340 266.0)",
+          "oklch(61% 0.0301 266.0)",
+          "oklch(72% 0.0216 266.0)",
+          "oklch(84% 0.0124 266.0)",
+          "oklch(95% 0.0039 266.0)"
+        ]
+      },
+      "selection-dark": {
+        "role": "primary",
+        "displayName": "Selection Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0233 262.3)",
+          "oklch(26% 0.0403 262.3)",
+          "oklch(38% 0.0590 262.3)",
+          "oklch(49% 0.0760 262.3)",
+          "oklch(61% 0.0672 262.3)",
+          "oklch(72% 0.0483 262.3)",
+          "oklch(84% 0.0276 262.3)",
+          "oklch(95% 0.0086 262.3)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0156 265.5)",
+          "oklch(26% 0.0270 265.5)",
+          "oklch(38% 0.0394 265.5)",
+          "oklch(49% 0.0508 265.5)",
+          "oklch(61% 0.0450 265.5)",
+          "oklch(72% 0.0323 265.5)",
+          "oklch(84% 0.0184 265.5)",
+          "oklch(95% 0.0058 265.5)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0042 268.5)",
+          "oklch(26% 0.0073 268.5)",
+          "oklch(38% 0.0107 268.5)",
+          "oklch(49% 0.0138 268.5)",
+          "oklch(61% 0.0122 268.5)",
+          "oklch(72% 0.0087 268.5)",
+          "oklch(84% 0.0050 268.5)",
+          "oklch(95% 0.0016 268.5)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15% 0.0139 260.0)",
+          "oklch(26% 0.0241 260.0)",
+          "oklch(38% 0.0352 260.0)",
+          "oklch(49% 0.0454 260.0)",
+          "oklch(61% 0.0401 260.0)",
+          "oklch(72% 0.0288 260.0)",
+          "oklch(84% 0.0165 260.0)",
+          "oklch(95% 0.0051 260.0)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Muted Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0125 258.8)",
+          "oklch(26% 0.0216 258.8)",
+          "oklch(38% 0.0316 258.8)",
+          "oklch(49% 0.0407 258.8)",
+          "oklch(61% 0.0360 258.8)",
+          "oklch(72% 0.0259 258.8)",
+          "oklch(84% 0.0148 258.8)",
+          "oklch(95% 0.0046 258.8)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "tonalRamp": [
+          "oklch(15% 0.0054 253.3)",
+          "oklch(26% 0.0093 253.3)",
+          "oklch(38% 0.0136 253.3)",
+          "oklch(49% 0.0176 253.3)",
+          "oklch(61% 0.0155 253.3)",
+          "oklch(72% 0.0112 253.3)",
+          "oklch(84% 0.0064 253.3)",
+          "oklch(95% 0.0020 253.3)"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Line Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0107 261.2)",
+          "oklch(26% 0.0186 261.2)",
+          "oklch(38% 0.0271 261.2)",
+          "oklch(49% 0.0350 261.2)",
+          "oklch(61% 0.0309 261.2)",
+          "oklch(72% 0.0222 261.2)",
+          "oklch(84% 0.0127 261.2)",
+          "oklch(95% 0.0040 261.2)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": [
+          "oklch(15% 0.0595 264.7)",
+          "oklch(26% 0.1031 264.7)",
+          "oklch(38% 0.1507 264.7)",
+          "oklch(49% 0.1943 264.7)",
+          "oklch(61% 0.1719 264.7)",
+          "oklch(72% 0.1234 264.7)",
+          "oklch(84% 0.0705 264.7)",
+          "oklch(95% 0.0220 264.7)"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Accent Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0316 264.4)",
+          "oklch(26% 0.0547 264.4)",
+          "oklch(38% 0.0800 264.4)",
+          "oklch(49% 0.1031 264.4)",
+          "oklch(61% 0.0912 264.4)",
+          "oklch(72% 0.0655 264.4)",
+          "oklch(84% 0.0374 264.4)",
+          "oklch(95% 0.0117 264.4)"
+        ]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Danger",
+        "tonalRamp": [
+          "oklch(15% 0.0530 19.7)",
+          "oklch(26% 0.0918 19.7)",
+          "oklch(38% 0.1342 19.7)",
+          "oklch(49% 0.1730 19.7)",
+          "oklch(61% 0.1530 19.7)",
+          "oklch(72% 0.1099 19.7)",
+          "oklch(84% 0.0628 19.7)",
+          "oklch(95% 0.0196 19.7)"
+        ]
+      },
+      "danger-dark": {
+        "role": "secondary",
+        "displayName": "Danger Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0394 15.9)",
+          "oklch(26% 0.0683 15.9)",
+          "oklch(38% 0.0999 15.9)",
+          "oklch(49% 0.1288 15.9)",
+          "oklch(61% 0.1139 15.9)",
+          "oklch(72% 0.0818 15.9)",
+          "oklch(84% 0.0467 15.9)",
+          "oklch(95% 0.0146 15.9)"
+        ]
+      },
+      "warning": {
+        "role": "secondary",
+        "displayName": "Warning",
+        "tonalRamp": [
+          "oklch(15% 0.0348 60.7)",
+          "oklch(26% 0.0604 60.7)",
+          "oklch(38% 0.0882 60.7)",
+          "oklch(49% 0.1138 60.7)",
+          "oklch(61% 0.1006 60.7)",
+          "oklch(72% 0.0722 60.7)",
+          "oklch(84% 0.0413 60.7)",
+          "oklch(95% 0.0129 60.7)"
+        ]
+      },
+      "warning-dark": {
+        "role": "secondary",
+        "displayName": "Warning Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0360 73.3)",
+          "oklch(26% 0.0625 73.3)",
+          "oklch(38% 0.0913 73.3)",
+          "oklch(49% 0.1177 73.3)",
+          "oklch(61% 0.1041 73.3)",
+          "oklch(72% 0.0747 73.3)",
+          "oklch(84% 0.0427 73.3)",
+          "oklch(95% 0.0133 73.3)"
+        ]
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "Success",
+        "tonalRamp": [
+          "oklch(15% 0.0318 164.1)",
+          "oklch(26% 0.0551 164.1)",
+          "oklch(38% 0.0805 164.1)",
+          "oklch(49% 0.1039 164.1)",
+          "oklch(61% 0.0919 164.1)",
+          "oklch(72% 0.0659 164.1)",
+          "oklch(84% 0.0377 164.1)",
+          "oklch(95% 0.0118 164.1)"
+        ]
+      },
+      "success-dark": {
+        "role": "secondary",
+        "displayName": "Success Dark",
+        "tonalRamp": [
+          "oklch(15% 0.0357 166.1)",
+          "oklch(26% 0.0619 166.1)",
+          "oklch(38% 0.0905 166.1)",
+          "oklch(49% 0.1167 166.1)",
+          "oklch(61% 0.1032 166.1)",
+          "oklch(72% 0.0741 166.1)",
+          "oklch(84% 0.0424 166.1)",
+          "oklch(95% 0.0132 166.1)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Primary",
+        "tonalRamp": [
+          "oklch(15% 0.0614 264.2)",
+          "oklch(26% 0.1064 264.2)",
+          "oklch(38% 0.1555 264.2)",
+          "oklch(49% 0.2006 264.2)",
+          "oklch(61% 0.1774 264.2)",
+          "oklch(72% 0.1273 264.2)",
+          "oklch(84% 0.0728 264.2)",
+          "oklch(95% 0.0227 264.2)"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Primary Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0590 264.5)",
+          "oklch(26% 0.1023 264.5)",
+          "oklch(38% 0.1495 264.5)",
+          "oklch(49% 0.1927 264.5)",
+          "oklch(61% 0.1704 264.5)",
+          "oklch(72% 0.1224 264.5)",
+          "oklch(84% 0.0699 264.5)",
+          "oklch(95% 0.0219 264.5)"
+        ]
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "830px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Choose files",
+      "kind": "button",
+      "refersTo": "choose-files",
+      "description": "Open the native picker.",
+      "html": "<button class=\"ds-choose-files\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 2h9l5 5v15H5zM13 2v6h6M9 13h6m-6 4h4\"/></svg>Choose files…</button>",
+      "css": ".ds-choose-files{display:inline-flex;align-items:center;gap:8px;height:38px;border:1px solid transparent;border-radius:7px;background:#295bdc;color:#ffffff;padding:0 12px;font:500 14px system-ui;cursor:pointer}.ds-choose-files:hover{background:#1944be}.ds-choose-files:focus-visible{border-color:#234fcb}"
+    },
+    {
+      "name": "Choose folder",
+      "kind": "button",
+      "refersTo": "choose-folder",
+      "description": "Open the native picker.",
+      "html": "<button class=\"ds-choose-folder\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 19V6q0-2 2-2h5l3 3h7q2 0 2 2v1M2 19l3-8h17l-3 9H3z\"/></svg>Choose folder…</button>",
+      "css": ".ds-choose-folder{display:inline-flex;align-items:center;gap:8px;height:38px;border:1px solid #d6dfea;border-radius:7px;background:#ffffff;color:#16213b;padding:0 12px;font:500 14px system-ui;cursor:pointer}.ds-choose-folder:hover{background:#dce7ff}.ds-choose-folder:focus-visible{border-color:#234fcb}"
+    },
+    {
+      "name": "View session",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Secondary action.",
+      "html": "<button class=\"ds-button\">View session</button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;gap:12px;height:34px;border:1px solid #d6dfea;border-radius:7px;background:#ffffff;color:#16213b;padding:0 12px;font:500 13px system-ui;cursor:pointer}.ds-button:hover{background:#dce7ff}.ds-button:focus-visible{border-color:#234fcb}.ds-button:active{background:#f1f6ff}"
+    },
+    {
+      "name": "Scan",
+      "kind": "nav",
+      "refersTo": "navigation-selected",
+      "description": "Selected sidebar destination.",
+      "html": "<button class=\"ds-navigation-selected\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M2 12h20\"/></svg>Scan</button>",
+      "css": ".ds-navigation-selected{display:inline-flex;align-items:center;gap:12px;height:40px;border:1px solid transparent;border-radius:7px;background:#dce7ff;color:#234fcb;padding:0 12px;font:600 14px system-ui;cursor:pointer}.ds-navigation-selected:hover{background:#dce7ff}.ds-navigation-selected:focus-visible{border-color:#234fcb}"
+    },
+    {
+      "name": "Scan progress",
+      "kind": "custom",
+      "refersTo": "progress",
+      "description": "Processed share of a known total.",
+      "html": "<div class=\"ds-progress\"><div></div></div>",
+      "css": ".ds-progress{height:6px;border-radius:3px;background:#dce7ff}.ds-progress div{height:100%;width:60%;border-radius:3px;background:#234fcb}"
+    }
+  ],
+  "narrative": {
+    "northStar": "A quiet native file utility",
+    "overview": "Keep the file and its next action close together. A cool slate sidebar holds destinations and engine status while the main pane gives each scan room for its scope and results.\n\nA folder framed by scan brackets marks the drop target. The same blue follows the user into Session as files are processed.",
+    "keyCharacteristics": [
+      "Persistent navigation with labeled icons",
+      "Flat rows with aligned actions",
+      "Immediate feedback on focus, drag and selection"
+    ],
+    "rules": [
+      {
+        "name": "The status rule",
+        "body": "Use amber for incomplete coverage and warnings, red for detections and destructive actions, and green for current signatures or a completed scan with no warnings or findings.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do pair every preset with its current scope.",
+      "Do label scan outcomes in words."
+    ],
+    "donts": [
+      "Don't imply a clean scan when coverage is incomplete.",
+      "Don't animate idle controls."
+    ]
+  }
+}
