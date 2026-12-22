@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=ClamAV UI
+Exec=clamd-ui
+Terminal=false
+Categories=Utility;Security;

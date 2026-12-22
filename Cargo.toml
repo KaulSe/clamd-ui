@@ -1,0 +1,15 @@
+[workspace]
+members=["crates/core","crates/integration"]
+resolver="3"
+
+[package]
+name = "clamd-ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = {version="=0.2.2",features=["runtime_shaders"]}
+rfd = "0.15"
+clamd-core={path="crates/core"}
+clamd-integration={path="crates/integration"}
+anyhow="1"

@@ -1,0 +1,21 @@
+name: Desktop
+on: [push, pull_request]
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libvulkan-dev libxcb-xkb-dev libx11-xcb-dev libfontconfig-dev libasound2-dev libxkbcommon-dev libssl-dev libzstd-dev libclang-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --locked
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clamd-ui-${{ matrix.os }}
+          path: |
+            target/packages/*.dmg
+            target/packages/*.tar.gz
