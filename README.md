@@ -8,6 +8,8 @@ Install ClamAV and its signature database before starting. Start the optional lo
 
 Run `cargo run --locked` from the workspace. On macOS, install the Xcode command line toolchain. GPUI compiles Metal shaders at runtime. The Linux build dependencies for Ubuntu 24.04 are listed in [.github/workflows/build.yml](.github/workflows/build.yml).
 
+Use the ClamAV icon in the macOS menu bar or Linux system tray to reopen the window, start a Quick Scan, or quit. Closing the window keeps the current session and any active scan running when the icon is available. Linux desktops need a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, closing the last window exits the app.
+
 ## Data and recovery
 
 Ordinary scan results live in memory until quit. The app keeps preferences in settings.toml and quarantined content in a private local directory alongside index.sqlite. It uses macOS Application Support or the Linux XDG directories. ClamAV's own logging follows the existing installation's configuration.

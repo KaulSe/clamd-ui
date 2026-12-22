@@ -14,6 +14,7 @@ use std::{
 };
 use vault::Vault;
 actions!(desktop, [FocusNext, FocusPrevious]);
+mod tray;
 mod ui;
 use ui::*;
 struct Desktop {
@@ -31,7 +32,7 @@ struct Desktop {
 }
 impl Desktop {
     fn start(&mut self, title: &str, roots: Vec<PathBuf>, force: bool) {
-        if roots.is_empty() || self.active.swap(true, Ordering::SeqCst) {
+        if self.quitting || roots.is_empty() || self.active.swap(true, Ordering::SeqCst) {
             return;
         }
         self.cancel = Arc::new(AtomicBool::new(false));
@@ -877,8 +878,158 @@ impl Render for Desktop {
             }))
     }
 }
+struct DesktopSession {
+    desktop: Entity<Desktop>,
+    window: Option<WindowHandle<Desktop>>,
+    tray: Option<tray::Tray>,
+}
+
+impl Global for DesktopSession {}
+
+impl DesktopSession {
+    fn has_tray(&self) -> bool {
+        self.tray.as_ref().is_some_and(tray::Tray::available)
+    }
+}
+
+fn open_desktop(cx: &mut App) -> anyhow::Result<()> {
+    let session = cx.global::<DesktopSession>();
+    if let Some(handle) = session.window
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        cx.activate(true);
+        return Ok(());
+    }
+
+    let desktop = cx.global::<DesktopSession>().desktop.clone();
+    let window = cx.open_window(
+        WindowOptions {
+            window_min_size: Some(size(px(680.), px(480.))),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(940.), px(670.)),
+                cx,
+            ))),
+            ..Default::default()
+        },
+        |window, cx| {
+            desktop.update(cx, |_, cx| {
+                cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                    .detach();
+            });
+            window.on_window_should_close(cx, |_, cx| {
+                if cx.global::<DesktopSession>().has_tray() {
+                    return true;
+                }
+                if cx
+                    .global::<DesktopSession>()
+                    .desktop
+                    .read(cx)
+                    .active
+                    .load(Ordering::SeqCst)
+                {
+                    request_quit(cx);
+                    return false;
+                }
+                true
+            });
+            desktop
+        },
+    )?;
+    cx.global_mut::<DesktopSession>().window = Some(window);
+    cx.activate(true);
+    Ok(())
+}
+
+fn show_desktop(cx: &mut App) {
+    if let Err(error) = open_desktop(cx) {
+        eprintln!("Could not open ClamAV: {error:#}");
+    }
+}
+
+fn request_quit(cx: &mut App) {
+    let desktop = cx.global::<DesktopSession>().desktop.clone();
+    if desktop.read(cx).quitting {
+        return;
+    }
+    if !desktop.read(cx).active.load(Ordering::SeqCst) {
+        cx.quit();
+        return;
+    }
+    if confirm("Cancel the active scan and quit? Session results will be cleared.") {
+        desktop.update(cx, |desktop, cx| {
+            desktop.quitting = true;
+            desktop.cancel.store(true, Ordering::SeqCst);
+            desktop.notice = "Canceling scan…".into();
+            cx.notify();
+        });
+    }
+}
+
+fn tick_desktop(cx: &mut App) {
+    let desktop = cx.global::<DesktopSession>().desktop.clone();
+    let ready_to_quit = desktop.update(cx, |desktop, cx| {
+        let refresh = desktop.active.load(Ordering::Relaxed) || desktop.updating;
+        desktop.poll();
+        if refresh {
+            cx.notify();
+        }
+        desktop.quitting && !desktop.active.load(Ordering::SeqCst)
+    });
+    if ready_to_quit {
+        cx.quit();
+        return;
+    }
+
+    let session = cx.global::<DesktopSession>();
+    if session.tray.is_some() && !session.has_tray() {
+        let was_hidden = session.window.is_none();
+        cx.global_mut::<DesktopSession>().tray = None;
+        if was_hidden {
+            show_desktop(cx);
+        }
+        return;
+    }
+    let command = session.tray.as_ref().and_then(tray::Tray::next_command);
+    match command {
+        Some(tray::Command::Open) => show_desktop(cx),
+        Some(tray::Command::QuickScan) => {
+            desktop.update(cx, |desktop, cx| {
+                if desktop.quitting {
+                    return;
+                }
+                if desktop.active.load(Ordering::SeqCst) {
+                    desktop.page = "Session";
+                } else if desktop.settings.quick.is_empty() {
+                    desktop.page = "Settings";
+                    desktop.notice = "Add a Quick Scan folder before starting a scan.".into();
+                } else {
+                    desktop.start("Quick scan", desktop.settings.quick.clone(), false);
+                }
+                cx.notify();
+            });
+            show_desktop(cx);
+        }
+        Some(tray::Command::Quit) => {
+            if desktop.read(cx).active.load(Ordering::SeqCst) {
+                show_desktop(cx);
+            }
+            request_quit(cx);
+        }
+        None => {}
+    }
+}
+
 fn main() {
-    Application::new().with_assets(Icons).run(|cx| {
+    let app = Application::new().with_assets(Icons);
+    app.on_reopen(|cx| {
+        if cx.has_global::<DesktopSession>() {
+            show_desktop(cx);
+        }
+    });
+    app.run(|cx| {
         cx.on_action(|_: &FocusNext, wcx| {
             if let Some(window) = wcx.active_window() {
                 let _ = window.update(wcx, |_, w, _| w.focus_next());
@@ -893,92 +1044,63 @@ fn main() {
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
+        let desktop = cx.new(|_| {
+            let (tx, rx) = mpsc::sync_channel(128);
+            let (settings, notice) = match Settings::load() {
+                Ok(settings) => (settings, String::new()),
+                Err(error) => (Settings::default(), error.to_string()),
+            };
+            Desktop {
+                version: scan::signature_status(&settings),
+                settings,
+                page: "Scan",
+                attempts: vec![],
+                active: Arc::new(AtomicBool::new(false)),
+                cancel: Arc::new(AtomicBool::new(false)),
+                tx,
+                rx,
+                notice,
+                updating: false,
+                quitting: false,
+            }
+        });
+        let tray = match tray::Tray::new() {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("ClamAV tray unavailable: {error:#}");
+                None
+            }
+        };
+        cx.set_global(DesktopSession {
+            desktop,
+            window: None,
+            tray,
+        });
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
-                cx.quit()
+                let session = cx.global_mut::<DesktopSession>();
+                session.window = None;
+                if !session.has_tray() {
+                    cx.quit();
+                }
             }
         })
         .detach();
-        cx.open_window(
-            WindowOptions {
-                window_min_size: Some(size(px(680.), px(480.))),
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(940.), px(670.)),
-                    cx,
-                ))),
-                ..Default::default()
-            },
-            |win, cx| {
-                cx.new(|cx| {
-                    cx.observe_window_appearance(win, |_, _, cx| cx.notify())
-                        .detach();
-                    let (tx, rx) = mpsc::sync_channel(128);
-                    let (settings, notice) = match Settings::load() {
-                        Ok(s) => (s, String::new()),
-                        Err(e) => (Settings::default(), e.to_string()),
-                    };
-                    let version = scan::signature_status(&settings);
-                    let active = Arc::new(AtomicBool::new(false));
-                    let running = active.clone();
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    let entity = cx.weak_entity();
-                    win.on_window_should_close(cx, move |_, cx| {
-                        if !running.load(Ordering::SeqCst) {
-                            return true;
-                        }
-                        if !confirm(
-                            "Cancel the active scan and quit? Session results will be cleared.",
-                        ) {
-                            return false;
-                        }
-                        let _ = entity.update(cx, |s: &mut Desktop, _| {
-                            s.quitting = true;
-                            s.cancel.store(true, Ordering::SeqCst)
-                        });
-                        false
-                    });
-                    cx.spawn(async move |view, cx| {
-                        loop {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(150))
-                                .await;
-                            if view
-                                .update(cx, |s: &mut Desktop, cx| {
-                                    let refresh = s.active.load(Ordering::Relaxed) || s.updating;
-                                    s.poll();
-                                    if s.quitting && !s.active.load(Ordering::SeqCst) {
-                                        cx.quit();
-                                        return;
-                                    }
-                                    if refresh {
-                                        cx.notify()
-                                    }
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    })
-                    .detach();
-                    Desktop {
-                        settings,
-                        page: "Scan",
-                        attempts: vec![],
-                        active,
-                        cancel,
-                        tx,
-                        rx,
-                        notice,
-                        version,
-                        updating: false,
-                        quitting: false,
-                    }
-                })
-            },
-        )
-        .unwrap();
-        cx.activate(true)
-    })
+        if let Err(error) = open_desktop(cx) {
+            eprintln!("Could not open ClamAV: {error:#}");
+            cx.quit();
+            return;
+        }
+        cx.spawn(async |cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                if cx.update(tick_desktop).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    });
 }
