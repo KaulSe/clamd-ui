@@ -14,6 +14,7 @@ use std::{
 };
 use vault::Vault;
 actions!(desktop, [FocusNext, FocusPrevious]);
+mod login;
 mod tray;
 mod ui;
 use ui::*;
@@ -621,6 +622,33 @@ impl Desktop {
                 }
             },
             _ => {
+                let login_enabled = login::enabled();
+                let registered = login_enabled.as_ref().is_ok_and(|enabled| *enabled);
+                let mut startup = row().justify_between().child(
+                    column()
+                        .flex_1()
+                        .gap_1()
+                        .child(heading(17.).child("Launch at login"))
+                        .child(t.detail().child(match &login_enabled {
+                            Ok(true) => "On · Show the ClamAV icon when you sign in".into(),
+                            Ok(false) => "Off · Start ClamAV when you sign in".into(),
+                            Err(error) => error.to_string(),
+                        })),
+                );
+                if login_enabled.is_ok() {
+                    startup = startup.child(t.button(
+                        if registered { "Turn off" } else { "Turn on" },
+                        cx.listener(move |s, _, _, cx| {
+                            s.notice = match login::set_enabled(!registered) {
+                                Ok(()) if registered => "Launch at login turned off".into(),
+                                Ok(()) => "Launch at login turned on".into(),
+                                Err(error) => format!("{error:#}"),
+                            };
+                            cx.notify();
+                        }),
+                    ));
+                }
+                body = body.child(startup).child(t.rule().my_2());
                 for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
                     let paths = match group {
                         "Exclusions" => &self.settings.excluded,
@@ -1023,13 +1051,14 @@ fn tick_desktop(cx: &mut App) {
 }
 
 fn main() {
+    let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
     let app = Application::new().with_assets(Icons);
     app.on_reopen(|cx| {
         if cx.has_global::<DesktopSession>() {
             show_desktop(cx);
         }
     });
-    app.run(|cx| {
+    app.run(move |cx| {
         cx.on_action(|_: &FocusNext, wcx| {
             if let Some(window) = wcx.active_window() {
                 let _ = window.update(wcx, |_, w, _| w.focus_next());
@@ -1086,10 +1115,10 @@ fn main() {
             }
         })
         .detach();
-        if let Err(error) = open_desktop(cx) {
-            eprintln!("Could not open ClamAV: {error:#}");
-            cx.quit();
-            return;
+        if !background {
+            open_or_quit(cx);
+        } else if !cx.global::<DesktopSession>().has_tray() {
+            start_without_tray(cx);
         }
         cx.spawn(async |cx| {
             loop {
@@ -1103,4 +1132,36 @@ fn main() {
         })
         .detach();
     });
+}
+
+fn open_or_quit(cx: &mut App) {
+    if let Err(error) = open_desktop(cx) {
+        eprintln!("Could not open ClamAV: {error:#}");
+        cx.quit();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_without_tray(cx: &mut App) {
+    open_or_quit(cx);
+}
+
+#[cfg(target_os = "linux")]
+fn start_without_tray(cx: &mut App) {
+    // At login the desktop shell and its StatusNotifierItem host may still be starting.
+    cx.spawn(async |cx| {
+        for _ in 0..5 {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            if let Ok(tray) = cx
+                .background_executor()
+                .spawn(async { tray::Tray::new() })
+                .await
+            {
+                let _ = cx.update(|cx| cx.global_mut::<DesktopSession>().tray = Some(tray));
+                return;
+            }
+        }
+        let _ = cx.update(open_or_quit);
+    })
+    .detach();
 }

@@ -1,25 +1,51 @@
 # ClamAV UI
 
-A Rust and GPUI desktop frontend for a separately installed local ClamAV engine. The Scan screen accepts dropped files and folders, or starts Quick, Home and Full System scans. Session shows progress, coverage warnings and findings. Review a finding to quarantine, ignore or exclude it.
+ClamAV UI is a native macOS and Linux app for running local ClamAV scans and reviewing what they find. Drop a file or folder to scan it, run a preset scan, or start a Quick Scan from the menu bar or system tray.
 
-## Run
+![ClamAV UI scan screen in dark mode with a file drop area and three preset scans](docs/screenshots/scan-dark.png)
 
-Install ClamAV and its signature database before starting. Start the optional local daemon if you want repeated scans to reuse its loaded signatures. The app falls back to the installed clamscan executable when it cannot connect. Settings lets you select the scanner, FreshClam executable, daemon socket, scan folders, mounted drives and exclusions.
+## Get started
 
-Run `cargo run --locked` from the workspace. On macOS, install the Xcode command line toolchain. GPUI compiles Metal shaders at runtime. The Linux build dependencies for Ubuntu 24.04 are listed in [.github/workflows/build.yml](.github/workflows/build.yml).
+1. **Install ClamAV and its signature database** using your platform's package manager or the [ClamAV installation guide](https://docs.clamav.net/manual/Installing.html). Start the optional `clamd` daemon to reuse loaded signatures across scans.
+2. **Get the app** from the **Artifacts** section of a successful run under [Actions → Desktop CI](../../actions/workflows/build.yml), or build it with `cargo run --locked`. The app uses `clamscan` when it cannot connect to the local daemon.
+3. **Run a scan** from the Scan screen. Use **Settings** to choose scan locations, exclusions, scanner and updater executables, or the daemon socket.
 
-Use the ClamAV icon in the macOS menu bar or Linux system tray to reopen the window, start a Quick Scan, or quit. Closing the window keeps the current session and any active scan running when the icon is available. Linux desktops need a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, closing the last window exits the app.
+The macOS DMG contains an ad-hoc-signed app. Copy it to a stable location such as Applications. The Linux archive contains the binary and a desktop entry. Install the binary on your PATH for the desktop entry to work.
 
-## Data and recovery
+## Menu bar and system tray
 
-Ordinary scan results live in memory until quit. The app keeps preferences in settings.toml and quarantined content in a private local directory alongside index.sqlite. It uses macOS Application Support or the Linux XDG directories. ClamAV's own logging follows the existing installation's configuration.
+The ClamAV icon offers **Open ClamAV**, **Quick Scan**, and **Quit**. Closing the window keeps the current session and any active scan running while the icon is available.
 
-Full System scans stay on the selected filesystems. The progress percentage measures processed files. Read coverage warnings for inaccessible paths and known limits. If the daemon disconnects, Retry starts another session entry with clamscan.
+Turn on **Settings → Launch at login** to start ClamAV in the background when you next sign in. The option starts off and applies to your user account. If you move the app, turn the option off and back on from the new location to update the registered path.
 
-Quarantine checks the staged copy with clamscan, verifies its digest and records the transfer before removing the source. It can therefore require access to both scanners' signature databases. Restore creates its destination exclusively with private permissions. An interrupted transfer retains its record for review. Where the source was staged before interruption, the journal's stage column identifies that path. Preserve the journal and payload together when investigating an incomplete transfer.
+On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, ClamAV opens its window at login and exits when you close the last window.
 
-## Verify and package
+## Review a scan
 
-- Run `cargo test --workspace --locked` for storage and interruption tests. Socket tests require local Unix socket access.
-- With a local daemon and current signatures, run `cargo test --workspace --locked -- --include-ignored` to scan disposable clean and EICAR fixtures through both backends.
-- Run `scripts/package.sh` for a native build. Packages appear under target/packages. macOS defaults to ad-hoc signing for local use. Set APPLE_SIGNING_IDENTITY and optionally NOTARY_PROFILE for distribution. Linux produces a tar archive with a binary and desktop entry. Install the binary on PATH for the desktop entry to work.
+**Session** shows scan progress, coverage warnings, and detections. Review warnings to see which paths could not be scanned. For a detection, you can quarantine the file, ignore it for this scan, or exclude it from future scans. **Quarantine** lets you restore or delete isolated files.
+
+![ClamAV UI Session screen in light mode with an example detection and coverage warning](docs/screenshots/session-light.png)
+
+*The session screenshot shows sample data.*
+
+Quick Scan uses the folders configured in Settings. Full System scans stay on the selected filesystems. If the daemon disconnects, **Retry with clamscan** starts a separate scan attempt.
+
+## Build and test
+
+Install Rust and the Xcode command line tools on macOS. GPUI compiles Metal shaders at runtime. On Ubuntu, install the development packages listed in [the CI workflow](.github/workflows/build.yml).
+
+```sh
+cargo run --locked
+cargo test --workspace --locked
+scripts/package.sh
+```
+
+Local socket access is required for the daemon tests. With both scanners available, a running daemon, and up-to-date signatures, run `cargo test --workspace --locked -- --include-ignored` to exercise both backends with disposable clean and standard EICAR test files.
+
+Packages and SHA-256 files appear in `target/packages`. For macOS distribution, the packaging script accepts `APPLE_SIGNING_IDENTITY` and an optional `NOTARY_PROFILE`.
+
+## Local data and recovery
+
+Scan results live in memory until you quit. Preferences and quarantined content stay on the machine, in macOS Application Support or the Linux XDG directories. ClamAV logging follows the existing ClamAV configuration.
+
+Quarantine checks the staged copy with `clamscan`, verifies its digest, and records the transfer before removing the source. It can require access to both scanners' signature databases. Restore creates its destination exclusively with private permissions. An interrupted transfer retains its record. If the original was staged, its location is recorded in the journal's `stage` column. Preserve the journal and payload together when investigating an incomplete transfer.

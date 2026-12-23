@@ -1,21 +1,63 @@
-name: Desktop
-on: [push, pull_request]
+name: Desktop CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Test and package (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libvulkan-dev libxcb-xkb-dev libx11-xcb-dev libfontconfig-dev libasound2-dev libxkbcommon-dev libssl-dev libzstd-dev libclang-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libudev-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --workspace --locked
-      - run: scripts/package.sh
-      - uses: actions/upload-artifact@v4
         with:
-          name: clamd-ui-${{ matrix.os }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libxcb-xkb-dev \
+            libx11-xcb-dev libfontconfig-dev libasound2-dev libxkbcommon-dev \
+            libssl-dev libzstd-dev libclang-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libudev-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint desktop app
+        run: cargo clippy --locked -p clamd-ui --no-deps -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build native package
+        run: scripts/package.sh
+
+      - name: Upload packages and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: clamd-ui-${{ matrix.os }}-${{ runner.arch }}
+          if-no-files-found: error
           path: |
             target/packages/*.dmg
+            target/packages/*.dmg.sha256
             target/packages/*.tar.gz
+            target/packages/*.tar.gz.sha256
