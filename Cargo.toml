@@ -1,5 +1,6 @@
 [workspace]
 members=["crates/core","crates/integration"]
+exclude = ["vendor/xattr"]
 resolver="3"
 
 [package]
@@ -20,3 +21,8 @@ tray-icon = { version = "0.28", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
+
+[patch.crates-io]
+# GPUI 0.2.2 pulls in xattr 0.2.3 through zed-async-tar. Keep its API and
+# use ENODATA on Linux and Android, where libc removed the ENOATTR alias.
+xattr = { path = "vendor/xattr" }
