@@ -2,6 +2,10 @@ name: Desktop CI
 
 on:
   push:
+    branches:
+      - '**'
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
   pull_request:
   workflow_dispatch:
 
@@ -61,3 +65,56 @@ jobs:
             target/packages/*.dmg.sha256
             target/packages/*.tar.gz
             target/packages/*.tar.gz.sha256
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: clamd-ui-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release packages
+        working-directory: release-assets
+        shell: bash
+        run: |
+          for package in ClamAV-UI-arm64.dmg clamd-ui-linux-x86_64.tar.gz; do
+            test -s "$package"
+            sha256sum -- "$package" | cmp - "$package.sha256"
+          done
+
+      - name: Create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          tag_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$RELEASE_TAG" =~ $tag_pattern ]]; then
+            echo "Expected a version tag such as v0.2.0 or v0.2.0-rc.1." >&2
+            exit 1
+          fi
+
+          options=()
+          if [[ "${RELEASE_TAG%%+*}" == *-* ]]; then
+            options+=(--prerelease --latest=false)
+          fi
+
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title "ClamAV UI $RELEASE_TAG" \
+            --generate-notes \
+            --notes $'> [!NOTE]\n> **Vibe coded by AI.**' \
+            "${options[@]}" \
+            release-assets/ClamAV-UI-arm64.dmg \
+            release-assets/ClamAV-UI-arm64.dmg.sha256 \
+            release-assets/clamd-ui-linux-x86_64.tar.gz \
+            release-assets/clamd-ui-linux-x86_64.tar.gz.sha256

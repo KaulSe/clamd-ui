@@ -54,6 +54,17 @@ Local socket access is required for the daemon tests. With both scanners availab
 
 Packages and SHA-256 files appear in `target/packages`. For macOS distribution, the packaging script accepts `APPLE_SIGNING_IDENTITY` and an optional `NOTARY_PROFILE`.
 
+## Publish a release
+
+Tag and push the commit you want to release.
+
+```sh
+git tag -a v0.2.0 -m 'ClamAV UI v0.2.0'
+git push origin v0.2.0
+```
+
+[Desktop CI](../../actions/workflows/build.yml) publishes the GitHub Release after the macOS and Linux jobs both pass. It attaches the Apple silicon DMG, the Linux x86-64 archive, and a verified SHA-256 file for each. Tags such as `v0.2.0-rc.1` publish as prereleases.
+
 ## Local data and recovery
 
 Scan results live in memory until you quit. Preferences and quarantined content stay on the machine, in macOS Application Support or the Linux XDG directories. ClamAV logging follows the existing ClamAV configuration.
