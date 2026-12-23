@@ -4,6 +4,8 @@
 [![GPUI](https://img.shields.io/badge/UI-GPUI-375BD2?style=flat-square)](https://www.gpui.rs/)
 [![macOS and Linux](https://img.shields.io/badge/Desktop-macOS%20%7C%20Linux-56627A?style=flat-square)](../../releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-21875A?style=flat-square)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/KaulSe/clamd-ui?style=flat-square&label=Release)](../../releases/latest)
+[![Desktop CI](https://img.shields.io/github/actions/workflow/status/KaulSe/clamd-ui/build.yml?branch=main&style=flat-square&label=Desktop%20CI)](../../actions/workflows/build.yml)
 
 > [!NOTE]
 > **Vibe coded by AI.**
