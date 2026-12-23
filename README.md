@@ -22,6 +22,17 @@ ClamAV UI is a native macOS and Linux app for running local ClamAV scans and rev
 
 The macOS DMG contains an ad-hoc-signed app. Copy it to a stable location such as Applications. The Linux archive contains the binary and a desktop entry. Install the binary on your PATH for the desktop entry to work.
 
+### Homebrew on Apple silicon
+
+The Homebrew cask installs the stable app and the `clamav` formula.
+
+```sh
+brew tap kaulse/clamd-ui https://github.com/KaulSe/clamd-ui.git
+brew install --cask kaulse/clamd-ui/clamd-ui
+```
+
+For a fresh ClamAV installation, copy `freshclam.conf.sample` to `freshclam.conf` in `$(brew --prefix)/etc/clamav`, comment out the `Example` line, and run `freshclam` to download signatures. See the [ClamAV setup guide](https://docs.clamav.net/manual/Usage/Configuration.html) for configuration details. To install just the scanner, use `brew install clamav`.
+
 ## Menu bar and system tray
 
 The ClamAV icon offers **Open ClamAV**, **Quick Scan**, and **Quit**. Closing the window keeps the current session and any active scan running while the icon is available.
@@ -64,6 +75,8 @@ git push origin v0.2.0
 ```
 
 [Desktop CI](../../actions/workflows/build.yml) publishes the GitHub Release after the macOS and Linux jobs both pass. It attaches the Apple silicon DMG, the Linux x86-64 archive, and a verified SHA-256 file for each. Tags such as `v0.2.0-rc.1` publish as prereleases.
+
+After a stable release is published, update the version and the Apple silicon DMG checksum in [the Homebrew cask](Casks/clamd-ui.rb). Keep the cask on a stable release when publishing prereleases.
 
 ## Local data and recovery
 
