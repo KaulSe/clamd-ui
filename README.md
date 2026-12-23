@@ -1,5 +1,13 @@
 # ClamAV UI
 
+[![Rust](https://img.shields.io/badge/Rust-CE422B?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![GPUI](https://img.shields.io/badge/UI-GPUI-375BD2?style=flat-square)](https://www.gpui.rs/)
+[![macOS and Linux](https://img.shields.io/badge/Desktop-macOS%20%7C%20Linux-56627A?style=flat-square)](../../releases/latest)
+[![MIT License](https://img.shields.io/badge/License-MIT-21875A?style=flat-square)](LICENSE)
+
+> [!NOTE]
+> **Vibe coded by AI.**
+
 ClamAV UI is a native macOS and Linux app for running local ClamAV scans and reviewing what they find. Drop a file or folder to scan it, run a preset scan, or start a Quick Scan from the menu bar or system tray.
 
 ![ClamAV UI scan screen in dark mode with a file drop area and three preset scans](docs/screenshots/scan-dark.png)
@@ -7,7 +15,7 @@ ClamAV UI is a native macOS and Linux app for running local ClamAV scans and rev
 ## Get started
 
 1. **Install ClamAV and its signature database** using your platform's package manager or the [ClamAV installation guide](https://docs.clamav.net/manual/Installing.html). Start the optional `clamd` daemon to reuse loaded signatures across scans.
-2. **Get the app** from the **Artifacts** section of a successful run under [Actions → Desktop CI](../../actions/workflows/build.yml), or build it with `cargo run --locked`. The app uses `clamscan` when it cannot connect to the local daemon.
+2. **Get the app** from the [latest GitHub release](../../releases/latest), or build it with `cargo run --locked`. The app uses `clamscan` when it cannot connect to the local daemon.
 3. **Run a scan** from the Scan screen. Use **Settings** to choose scan locations, exclusions, scanner and updater executables, or the daemon socket.
 
 The macOS DMG contains an ad-hoc-signed app. Copy it to a stable location such as Applications. The Linux archive contains the binary and a desktop entry. Install the binary on your PATH for the desktop entry to work.
@@ -49,3 +57,7 @@ Packages and SHA-256 files appear in `target/packages`. For macOS distribution, 
 Scan results live in memory until you quit. Preferences and quarantined content stay on the machine, in macOS Application Support or the Linux XDG directories. ClamAV logging follows the existing ClamAV configuration.
 
 Quarantine checks the staged copy with `clamscan`, verifies its digest, and records the transfer before removing the source. It can require access to both scanners' signature databases. Restore creates its destination exclusively with private permissions. An interrupted transfer retains its record. If the original was staged, its location is recorded in the journal's `stage` column. Preserve the journal and payload together when investigating an incomplete transfer.
+
+## License
+
+ClamAV UI is available under the [MIT License](LICENSE). The vendored [xattr](vendor/xattr/README.md) code retains its upstream MIT and Apache 2.0 notices.
