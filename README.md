@@ -12,7 +12,10 @@
 
 ClamAV UI is a native macOS and Linux app for running local ClamAV scans and reviewing what they find. Drop a file or folder to scan it, run a preset scan, or start a Quick Scan from the menu bar or system tray.
 
-![ClamAV UI scan screen in dark mode with a file drop area and three preset scans](docs/screenshots/scan-dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scan-dark.png">
+  <img src="docs/screenshots/scan-light.png" width="940" alt="ClamAV UI on macOS, Scan screen with a file drop area and three preset scans">
+</picture>
 
 ## Get started
 
@@ -45,7 +48,10 @@ On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's syst
 
 **Session** shows scan progress, coverage warnings, and detections. Review warnings to see which paths could not be scanned. For a detection, you can quarantine the file, ignore it for this scan, or exclude it from future scans. **Quarantine** lets you restore or delete isolated files.
 
-![ClamAV UI Session screen in light mode with an example detection and coverage warning](docs/screenshots/session-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/session-dark.png">
+  <img src="docs/screenshots/session-light.png" width="940" alt="ClamAV UI on macOS, Session screen with a sample detection and coverage warning">
+</picture>
 
 *The session screenshot shows sample data.*
 
