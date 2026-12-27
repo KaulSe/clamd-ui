@@ -17,6 +17,18 @@ ClamAV UI is a native macOS and Linux app for running local ClamAV scans and rev
   <img src="docs/screenshots/scan-light.png" width="940" alt="ClamAV UI on macOS, Scan screen with a file drop area and three preset scans">
 </picture>
 
+<details>
+<summary>Preview the Scan screen on Linux</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-scan-dark.png">
+  <img src="docs/screenshots/linux-preview-scan-light.png" width="940" alt="ClamAV UI Linux preview, Scan screen with a file drop area and three preset scans">
+</picture>
+
+*This preview uses the Linux controls rendered on macOS. Window borders, fonts and transparency vary by desktop.*
+
+</details>
+
 ## Get started
 
 1. **Install ClamAV and its signature database** using your platform's package manager or the [ClamAV installation guide](https://docs.clamav.net/manual/Installing.html). Start the optional `clamd` daemon to reuse loaded signatures across scans.
@@ -52,6 +64,18 @@ On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's syst
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/session-dark.png">
   <img src="docs/screenshots/session-light.png" width="940" alt="ClamAV UI on macOS, Session screen with a sample detection and coverage warning">
 </picture>
+
+<details>
+<summary>Preview the Session screen on Linux</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-session-dark.png">
+  <img src="docs/screenshots/linux-preview-session-light.png" width="940" alt="ClamAV UI Linux preview, Session screen with a sample detection and coverage warning">
+</picture>
+
+*This preview uses the Linux controls rendered on macOS. Window borders, fonts and transparency vary by desktop.*
+
+</details>
 
 *The session screenshot shows sample data.*
 
