@@ -985,9 +985,11 @@ dependencies = [
 
 [[package]]
 name = "clamd-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
+ "chrono",
  "clamd-core",
  "clamd-integration",
  "gpui-kit",
@@ -996,6 +998,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "raw-window-handle",
  "rfd",
  "tempfile",

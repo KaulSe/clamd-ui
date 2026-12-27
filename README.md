@@ -49,6 +49,12 @@ Turn on **Start at login** in Overview or Settings to start ClamAV in the backgr
 
 On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, ClamAV opens its window at login and exits when you close the last window.
 
+## Notifications and scheduled scans
+
+In **Settings → Notifications and scheduled scans**, turn on scan result notifications or set a daily or weekly Quick Scan. Click the day, hour, or minute to adjust the schedule. Scheduled scans use your Quick Scan folders and local time. If ClamAV is running later on the scheduled day, it can catch up once the app is idle. Enable **Start at login** to keep ClamAV available in the background after signing in.
+
+On macOS, copy the packaged app to Applications and allow notifications when prompted. macOS can reject notification requests from apps launched from a temporary directory. If notifications arrive silently, check the app’s banner and Focus settings. On Linux, install `notify-send` (provided by `libnotify-bin` on Debian and Ubuntu) and use a desktop session with a notification service.
+
 ## Review a scan
 
 During a scan, expand **Threats found** to review detections. **Activity** shows scan progress, coverage warnings, and detections for the current session. Review warnings to see which paths could not be scanned. For a detection, you can quarantine the file, ignore it for this scan, or exclude it from future scans. **Quarantine** lets you restore or delete isolated files. The sidebar badge counts isolated files and disappears when there are none. Incomplete transfers appear separately on the Quarantine page.
@@ -98,7 +104,7 @@ The macOS screenshots below and the Linux previews use sample files and scan res
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-  <img src="docs/screenshots/settings-light.png" width="940" alt="Settings on macOS. Startup preferences and scan locations.">
+  <img src="docs/screenshots/settings-light.png" width="940" alt="Settings on macOS. Startup preferences, notifications, scheduled scans and scan locations.">
 </picture>
 
 ### Linux previews
@@ -154,7 +160,7 @@ These previews show the Linux controls rendered on macOS. Window borders, fonts 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-settings-dark.png">
-  <img src="docs/screenshots/linux-preview-settings-light.png" width="940" alt="Settings on Linux preview. Startup preferences and scan locations.">
+  <img src="docs/screenshots/linux-preview-settings-light.png" width="940" alt="Settings on Linux preview. Startup preferences, notifications, scheduled scans and scan locations.">
 </picture>
 
 </details>
@@ -178,11 +184,11 @@ Packages and SHA-256 files appear in `target/packages`. For macOS distribution, 
 Tag and push the commit you want to release.
 
 ```sh
-git tag -a v0.3.0 -m 'ClamAV UI v0.3.0'
-git push origin v0.3.0
+git tag -a v0.4.0 -m 'ClamAV UI v0.4.0'
+git push origin v0.4.0
 ```
 
-[Desktop CI](../../actions/workflows/build.yml) publishes the GitHub Release after the macOS and Linux jobs both pass. It attaches the Apple silicon DMG, the Linux x86-64 archive, and a verified SHA-256 file for each. Tags such as `v0.3.0-rc.1` publish as prereleases.
+[Desktop CI](../../actions/workflows/build.yml) publishes the GitHub Release after the macOS and Linux jobs both pass. It attaches the Apple silicon DMG, the Linux x86-64 archive, and a verified SHA-256 file for each. Tags such as `v0.4.0-rc.1` publish as prereleases.
 
 After a stable release is published, update the version and the Apple silicon DMG checksum in [the Homebrew cask](Casks/clamd-ui.rb). Update the macOS DMG badge from the same asset’s byte count, rounded to one decimal MB. Keep both on the stable release when publishing prereleases.
 
