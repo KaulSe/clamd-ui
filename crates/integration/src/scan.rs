@@ -66,8 +66,19 @@ pub fn run_desktop(
     stop: Arc<AtomicBool>,
     tx: Sender<Event>,
 ) {
+    run_desktop_pausable(s, roots, force, stop, tx, Arc::new(AtomicBool::new(false)));
+}
+
+pub fn run_desktop_pausable(
+    s: Settings,
+    roots: Vec<PathBuf>,
+    force: bool,
+    stop: Arc<AtomicBool>,
+    tx: Sender<Event>,
+    paused: Arc<AtomicBool>,
+) {
     let (raw, events) = mpsc::sync_channel(256);
-    run(s, roots, force, stop, raw);
+    run_pausable(s, roots, force, stop, raw, paused);
     thread::spawn(move || {
         let mut batch = ProgressBatch::default();
         let mut last = std::time::Instant::now();
@@ -154,6 +165,17 @@ pub fn run(
     stop: Arc<AtomicBool>,
     tx: Sender<Event>,
 ) {
+    run_pausable(s, roots, force, stop, tx, Arc::new(AtomicBool::new(false)));
+}
+
+fn run_pausable(
+    s: Settings,
+    roots: Vec<PathBuf>,
+    force: bool,
+    stop: Arc<AtomicBool>,
+    tx: Sender<Event>,
+    paused: Arc<AtomicBool>,
+) {
     thread::spawn(move || {
         let daemon =
             !force && request_cancelable(&s.socket, b"zPING\0", &stop).is_ok_and(|r| r == b"PONG");
@@ -205,6 +227,10 @@ pub fn run(
         });
         let mut status = "Completed";
         while let Ok(p) = rx.recv() {
+            // Complete the current daemon request or clamscan batch before pausing.
+            while paused.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(50));
+            }
             if stop.load(Ordering::Relaxed) {
                 break;
             }
@@ -382,25 +408,59 @@ mod tests {
         }
     }
 }
+pub struct DatabaseInfo {
+    pub engine: String,
+    pub revision: Option<String>,
+    pub published: Option<chrono::DateTime<chrono::Local>>,
+}
+
+impl DatabaseInfo {
+    pub fn load(settings: &Settings) -> Self {
+        Self::parse(&version(settings))
+    }
+
+    fn parse(version: &str) -> Self {
+        let mut fields = version.trim().split('/');
+        let engine = fields
+            .next()
+            .filter(|v| !v.is_empty())
+            .unwrap_or("Scanner unavailable")
+            .to_owned();
+        let revision = fields.next().filter(|v| !v.is_empty()).map(str::to_owned);
+        let published = fields
+            .next()
+            .and_then(|d| chrono::NaiveDateTime::parse_from_str(d.trim(), "%a %b %e %T %Y").ok())
+            .and_then(|t| t.and_local_timezone(chrono::Local).earliest());
+        Self {
+            engine,
+            revision,
+            published,
+        }
+    }
+
+    pub fn age_hours(&self) -> Option<i64> {
+        self.published
+            .map(|date| (chrono::Local::now() - date).num_hours().max(0))
+    }
+
+    pub fn timestamp(&self) -> String {
+        self.published
+            .map(|date| date.format("%b %-d, %Y at %-I:%M %p").to_string())
+            .unwrap_or_else(|| "Unavailable".into())
+    }
+}
+
 pub fn signature_status(s: &Settings) -> String {
     let v = version(s);
-    let date = v
-        .split('/')
-        .nth(2)
-        .and_then(|d| chrono::NaiveDateTime::parse_from_str(d.trim(), "%a %b %e %T %Y").ok())
-        .and_then(|t| t.and_local_timezone(chrono::Local).earliest());
-    match date {
-        Some(d) => {
-            let hours = (chrono::Local::now() - d).num_hours().max(0);
-            format!(
-                "{v} · {} ({hours}h old)",
-                if hours > 48 {
-                    "Signatures outdated"
-                } else {
-                    "Signatures current"
-                }
-            )
-        }
+    match DatabaseInfo::parse(&v).age_hours() {
+        Some(hours) => format!(
+            "{v} · {} ({hours}h old)",
+            if hours > 48 {
+                "Signatures outdated"
+            } else {
+                "Signatures current"
+            }
+        ),
         None => format!("{v} · Signature age unknown"),
     }
 }
