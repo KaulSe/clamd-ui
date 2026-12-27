@@ -7,8 +7,7 @@ mkdir -p "$out"
 package_licenses() {
   mkdir -p "$1"
   cp LICENSE "$1/LICENSE"
-  cp vendor/xattr/LICENSE-MIT "$1/xattr-MIT"
-  cp vendor/xattr/LICENSE-APACHE "$1/xattr-APACHE"
+  cp licenses/gpui-kit-APACHE licenses/lucide-ISC "$1/"
 }
 
 case "$(uname -s)" in
