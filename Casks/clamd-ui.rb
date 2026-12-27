@@ -1,6 +1,6 @@
 cask "clamd-ui" do
-  version "0.2.0"
-  sha256 "b193af169be2197db9bc0de6f5bfb85dad9d1bf4677d7fb14890707d7ab0192c"
+  version "0.3.0"
+  sha256 "63e8f73badf2142aef4d86e4035cd84617360c4940c183893ca599d4e0aa74f4"
 
   url "https://github.com/KaulSe/clamd-ui/releases/download/v#{version}/ClamAV-UI-arm64.dmg"
   name "ClamAV UI"
