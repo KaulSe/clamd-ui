@@ -5,6 +5,7 @@
 [![macOS and Linux](https://img.shields.io/badge/Desktop-macOS%20%7C%20Linux-56627A?style=flat-square)](../../releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-21875A?style=flat-square)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/KaulSe/clamd-ui?style=flat-square&label=Release)](../../releases/latest)
+[![macOS DMG download size](https://img.shields.io/badge/macOS%20DMG-4.3%20MB-007B6E?style=flat-square)](../../releases/latest/download/ClamAV-UI-arm64.dmg)
 [![Desktop CI](https://img.shields.io/github/actions/workflow/status/KaulSe/clamd-ui/build.yml?branch=main&style=flat-square&label=Desktop%20CI)](../../actions/workflows/build.yml)
 
 > [!NOTE]
@@ -39,7 +40,7 @@ The macOS DMG contains an ad-hoc-signed app. Copy it to a stable location such a
 
 ### Homebrew on Apple silicon
 
-The Homebrew cask installs the stable app and the `clamav` formula.
+The Homebrew cask installs the stable app and the `clamav` formula. The DMG size above covers the compressed app download only. ClamAV and its signature database take additional space.
 
 ```sh
 brew tap kaulse/clamd-ui https://github.com/KaulSe/clamd-ui.git
@@ -106,7 +107,7 @@ git push origin v0.2.0
 
 [Desktop CI](../../actions/workflows/build.yml) publishes the GitHub Release after the macOS and Linux jobs both pass. It attaches the Apple silicon DMG, the Linux x86-64 archive, and a verified SHA-256 file for each. Tags such as `v0.2.0-rc.1` publish as prereleases.
 
-After a stable release is published, update the version and the Apple silicon DMG checksum in [the Homebrew cask](Casks/clamd-ui.rb). Keep the cask on a stable release when publishing prereleases.
+After a stable release is published, update the version and the Apple silicon DMG checksum in [the Homebrew cask](Casks/clamd-ui.rb). Update the macOS DMG badge from the same asset’s byte count, rounded to one decimal MB. Keep both on the stable release when publishing prereleases.
 
 ## Local data and recovery
 
