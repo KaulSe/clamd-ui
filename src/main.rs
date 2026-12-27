@@ -1,6 +1,16 @@
 use clamd_core::{Attempt, Finding};
 use clamd_integration::{scan, settings, vault};
-use gpui::{prelude::*, *};
+use gpui_kit::{
+    component::{
+        Sizable,
+        badge::Badge,
+        button::{Button, ButtonVariants},
+        label::Label,
+        progress::Progress,
+    },
+    prelude::*,
+    *,
+};
 use scan::Event;
 use settings::Settings;
 use std::{
@@ -13,12 +23,24 @@ use std::{
     time::{Duration, Instant},
 };
 use vault::Vault;
-actions!(desktop, [FocusNext, FocusPrevious]);
+mod controls;
+#[cfg(target_os = "macos")]
+mod glass;
+use controls::Kind;
 mod login;
 mod tray;
 mod ui;
 use ui::*;
+fn sidebar_width(compact: bool) -> f32 {
+    if compact { 166. } else { 210. }
+}
+
+fn compact_layout(window: &Window) -> bool {
+    window.viewport_size().width < px(830.)
+}
+
 struct Desktop {
+    glass_sidebar: bool,
     settings: Settings,
     page: &'static str,
     attempts: Vec<Attempt>,
@@ -117,7 +139,7 @@ impl Desktop {
             .map(|_| "Settings saved".into())
             .unwrap_or_else(|e| e.to_string())
     }
-    fn render_panel(&self, t: Theme, busy: bool, cx: &mut Context<Self>) -> Div {
+    fn render_panel(&self, t: Palette, busy: bool, compact: bool, cx: &mut Context<Self>) -> Div {
         let mut body = column().gap_3();
         match self.page {
             "Scan" => {
@@ -137,7 +159,7 @@ impl Desktop {
                                     cx.notify()
                                 }),
                             )
-                            .mt_3(),
+                            .with_top_margin(),
                         ),
                     );
                     body = body.child(
@@ -146,8 +168,8 @@ impl Desktop {
                     );
                 } else {
                     let files = t
-                        .control(
-                            "files",
+                        .button(
+                            "Choose files…",
                             cx.listener(|s, _, _, cx| {
                                 if let Some(paths) = rfd::FileDialog::new().pick_files() {
                                     s.start("Custom scan", paths, false);
@@ -155,16 +177,10 @@ impl Desktop {
                                 }
                             }),
                         )
-                        .bg(rgb(0x295bdc))
-                        .text_color(white())
-                        .hover(|d| d.bg(rgb(0x1944be)))
-                        .gap_2()
-                        .h(px(38.))
-                        .child(icon("file", 16., rgb(0xffffff)))
-                        .child("Choose files…");
+                        .kind(Kind::Files);
                     let folders = t
-                        .control(
-                            "folders",
+                        .button(
+                            "Choose folder…",
                             cx.listener(|s, _, _, cx| {
                                 if let Some(paths) = rfd::FileDialog::new().pick_folders() {
                                     s.start("Custom scan", paths, false);
@@ -172,72 +188,104 @@ impl Desktop {
                                 }
                             }),
                         )
-                        .bg(t.paper)
-                        .border_color(t.line)
-                        .hover(move |d| d.bg(t.selection))
-                        .gap_2()
-                        .h(px(38.))
-                        .child(icon("folder", 17., t.ink))
-                        .child("Choose folder…");
+                        .kind(Kind::Folder);
                     body = body
                         .child(
-                            column()
+                            row()
                                 .id("drop")
-                                .bg(t.tint)
-                                .rounded_xl()
+                                .justify_between()
+                                .gap_1()
+                                .bg(linear_gradient(
+                                    110.,
+                                    linear_color_stop(t.tint, 0.60),
+                                    linear_color_stop(t.sky, 1.),
+                                ))
+                                .rounded(px(16.))
                                 .border_1()
-                                .border_color(t.selection)
+                                .border_color(t.accent.opacity(0.16))
                                 .drag_over::<ExternalPaths>(move |d, _, _, _| {
                                     d.bg(t.selection).border_color(t.accent)
                                 })
-                                .items_center()
-                                .py(px(22.))
-                                .gap_2()
-                                .child(icon("drop", 80., t.accent).h(px(61.)))
-                                .child(heading(19.).mt_2().child("Drop files or folders here"))
-                                .child(t.detail().child(
-                                    "Scanning starts as soon as you drop or select an item.",
-                                ))
-                                .child(row().mt_3().child(files).child(folders)),
+                                .pl(px(if compact { 18. } else { 28. }))
+                                .pr_2()
+                                .py_3()
+                                .min_h(px(if compact { 170. } else { 204. }))
+                                .child(
+                                    column()
+                                        .flex_1()
+                                        .min_w(px(306.))
+                                        .gap_1()
+                                        .child(
+                                            heading(if compact { 20. } else { 22. })
+                                                .child("Drop files or folders here"),
+                                        )
+                                        .child(
+                                            t.detail()
+                                                .child("Selected items are scanned immediately."),
+                                        )
+                                        .child(
+                                            row()
+                                                .flex_wrap()
+                                                .gap_2()
+                                                .mt_3()
+                                                .child(files)
+                                                .child(folders),
+                                        ),
+                                )
+                                .child(
+                                    img("scan-folder.svg")
+                                        .w(px(if compact { 136. } else { 236. }))
+                                        .h(px(if compact { 100. } else { 172. }))
+                                        .object_fit(ObjectFit::Contain),
+                                ),
                         )
-                        .child(heading(17.).mt_2().child("Preset scans"));
+                        .child(heading(18.).mt_4().child("Preset scans"));
+                    let mut presets = t.panel();
                     let count = self.settings.quick.len();
                     let drives = self.settings.drives.len();
-                    for (title, detail, action, configured) in [
+                    for (index, (title, detail, color, configured)) in [
                         (
                             "Quick scan",
                             format!(
-                                "Check {count} configured {}",
+                                "{count} configured {}",
                                 if count == 1 { "folder" } else { "folders" }
                             ),
-                            "Quick scan",
+                            t.accent,
                             count > 0,
                         ),
-                        (
-                            "Home scan",
-                            "Check your entire home folder".into(),
-                            "Scan home",
-                            true,
-                        ),
+                        ("Home scan", "Your entire home folder".into(), t.blue, true),
                         (
                             "Full system scan",
                             format!(
-                                "Check {} selected in Settings",
-                                if drives == 1 {
-                                    "the drive"
-                                } else {
-                                    "all drives"
-                                }
+                                "{drives} {} selected in Settings",
+                                if drives == 1 { "drive" } else { "drives" }
                             ),
-                            "Scan drives",
+                            t.violet,
                             drives > 0,
                         ),
-                    ] {
-                        body = body.child(t.rule()).child(
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if index > 0 {
+                            presets = presets.child(t.rule().mx_5());
+                        }
+                        presets = presets.child(
                             row()
-                                .py_1()
+                                .px_5()
+                                .py_4()
                                 .gap_4()
-                                .child(icon(title, 23., t.accent))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(40.))
+                                        .flex_shrink_0()
+                                        .rounded(px(11.))
+                                        .bg(color.opacity(0.10))
+                                        .child(icon(title, 21., color)),
+                                )
                                 .child(
                                     column()
                                         .flex_1()
@@ -252,7 +300,11 @@ impl Desktop {
                                 .child(
                                     div().id(title).child(
                                         t.button(
-                                            if configured { action } else { "Configure" },
+                                            if configured {
+                                                "Start scan"
+                                            } else {
+                                                "Configure"
+                                            },
                                             cx.listener(move |s, _, _, cx| {
                                                 if configured {
                                                     let roots = match title {
@@ -267,12 +319,17 @@ impl Desktop {
                                                 cx.notify()
                                             }),
                                         )
-                                        .min_w(px(112.))
-                                        .text_color(t.accent),
+                                        .kind(Kind::Preset)
+                                        .accessibility_label(if configured {
+                                            title.to_owned()
+                                        } else {
+                                            format!("Configure {title}")
+                                        }),
                                     ),
                                 ),
                         );
                     }
+                    body = body.child(presets);
                 }
             }
             "Session" => {
@@ -291,7 +348,7 @@ impl Desktop {
                                     cx.notify()
                                 }),
                             )
-                            .mt_3(),
+                            .with_top_margin(),
                         ),
                     )
                 }
@@ -301,9 +358,7 @@ impl Desktop {
                     } else {
                         a.elapsed
                     };
-                    if i + 1 < self.attempts.len() {
-                        body = body.child(t.rule().my_3())
-                    }
+                    let mut scan_panel = t.panel().id(("scan", i)).p_4().gap_3();
                     let color = match a.status.as_str() {
                         "Scanning" => t.accent,
                         "Incomplete" => t.warning,
@@ -311,8 +366,9 @@ impl Desktop {
                         _ => t.muted,
                     };
                     let mut header = row()
+                        .flex_wrap()
                         .child(heading(18.).child(a.title.clone()))
-                        .child(heading(14.).text_color(color).child(a.status.clone()))
+                        .child(t.status(a.status.clone(), color))
                         .child(div().flex_1());
                     if a.status == "Scanning" {
                         header = header.child(
@@ -324,7 +380,7 @@ impl Desktop {
                                     cx.notify()
                                 }),
                             )
-                            .text_color(t.danger),
+                            .kind(Kind::Danger),
                         );
                     } else if a.status == "Incomplete" && !busy {
                         header = header.child(div().id(("retry", i)).child(t.button(
@@ -336,17 +392,15 @@ impl Desktop {
                             }),
                         )));
                     }
-                    body = body.child(header);
+                    scan_panel = scan_panel.child(header);
                     let progress = if let Some(total) = a.total.filter(|n| *n > 0) {
                         let fraction = (a.processed as f32 / total as f32).min(1.);
-                        body = body.child(
-                            div().h(px(6.)).bg(t.selection).rounded_full().child(
-                                div()
-                                    .h_full()
-                                    .rounded_full()
-                                    .w(relative(fraction))
-                                    .bg(t.accent),
-                            ),
+                        scan_panel = scan_panel.child(
+                            Progress::new("scan-progress")
+                                .small()
+                                .color(color)
+                                .value(fraction * 100.)
+                                .accessibility_label("Files processed"),
                         );
                         format!(
                             "{} of {total} files · {}%",
@@ -357,7 +411,7 @@ impl Desktop {
                         format!("{} files processed", a.processed)
                     };
                     let n = a.findings.len();
-                    body = body.child(
+                    scan_panel = scan_panel.child(
                         row()
                             .flex_wrap()
                             .child(heading(14.).child(progress))
@@ -376,7 +430,7 @@ impl Desktop {
                             ),
                     );
                     if !a.location.is_empty() {
-                        body = body.child(t.detail().child(format!(
+                        scan_panel = scan_panel.child(t.detail().child(format!(
                             "{} · {}",
                             if a.status == "Scanning" {
                                 "Current file"
@@ -397,37 +451,41 @@ impl Desktop {
                             },
                             if a.show_warnings { "Hide" } else { "Show" }
                         );
-                        body = body.child(div().text_color(t.warning).id(("warnings", i)).child(
-                            t.button(
-                                label,
-                                cx.listener(move |s, _, _, cx| {
-                                    s.attempts[i].show_warnings = !s.attempts[i].show_warnings;
-                                    cx.notify()
-                                }),
-                            ),
-                        ));
+                        scan_panel = scan_panel.child(
+                            div()
+                                .text_color(t.warning)
+                                .id(("warnings", i))
+                                .child(t.button(
+                                    label,
+                                    cx.listener(move |s, _, _, cx| {
+                                        s.attempts[i].show_warnings = !s.attempts[i].show_warnings;
+                                        cx.notify()
+                                    }),
+                                )),
+                        );
                         if a.show_warnings {
                             if a.errors.len() < a.warning_count {
-                                body = body.child(format!(
+                                scan_panel = scan_panel.child(format!(
                                     "Showing {} of {} coverage warnings",
                                     a.errors.len(),
                                     a.warning_count
                                 ));
                             }
                             for warning in &a.errors {
-                                body = body.child(div().text_sm().child(warning.clone()));
+                                scan_panel =
+                                    scan_panel.child(div().text_sm().child(warning.clone()));
                             }
                         }
                     }
                     if a.findings.len() > 12 {
                         let pages = a.findings.len().div_ceil(12);
-                        body = body
+                        scan_panel = scan_panel
                             .child(format!("Findings · page {} of {pages}", a.finding_page + 1));
                         for (name, next) in [
                             ("Previous", a.finding_page.saturating_sub(1)),
                             ("Next", (a.finding_page + 1).min(pages - 1)),
                         ] {
-                            body = body.child(t.button(
+                            scan_panel = scan_panel.child(t.button(
                                 format!("{name} findings · scan {}", i + 1),
                                 cx.listener(move |s, _, _, cx| {
                                     s.attempts[i].finding_page = next;
@@ -443,12 +501,12 @@ impl Desktop {
                         .skip(a.finding_page * 12)
                         .take(12)
                     {
-                        body = body
+                        scan_panel = scan_panel
                             .child(t.rule())
                             .child(heading(15.).text_color(t.danger).child(f.sig.clone()))
                             .child(f.path.display().to_string());
                         if let Some(action) = &f.action {
-                            body = body.child(action.clone());
+                            scan_panel = scan_panel.child(action.clone());
                             continue;
                         }
                         let mut controls = row()
@@ -539,13 +597,12 @@ impl Desktop {
                                         cx.notify()
                                     }),
                                 )
-                                .when(action == "Quarantine", |d| {
-                                    d.text_color(t.accent).bg(t.tint)
-                                }),
+                                .when(action == "Quarantine", |d| d.kind(Kind::Primary)),
                             );
                         }
-                        body = body.child(controls);
+                        scan_panel = scan_panel.child(controls);
                     }
+                    body = body.child(scan_panel);
                 }
             }
             "Quarantine" => match Vault::open().and_then(|v| v.list()) {
@@ -560,13 +617,16 @@ impl Desktop {
                     }
                     for item in items {
                         let id = item.id;
-                        body = body
-                            .child(t.rule())
+                        let mut item_panel = t
+                            .panel()
+                            .p_4()
+                            .gap_2()
                             .child(heading(16.).child(item.signature))
                             .child(item.path.display().to_string())
                             .child(t.detail().child(item.state));
                         if let Some(stage) = item.stage.filter(|p| p.exists()) {
-                            body = body.child(format!("Original retained at {}", stage.display()));
+                            item_panel = item_panel
+                                .child(format!("Original retained at {}", stage.display()));
                         }
                         let mut controls = row().id(SharedString::from(format!("item-{id}")));
                         for action in ["Restore", "Delete"] {
@@ -614,10 +674,10 @@ impl Desktop {
                                         cx.notify()
                                     }),
                                 )
-                                .when(action == "Delete", |d| d.text_color(t.danger)),
+                                .when(action == "Delete", |d| d.kind(Kind::Danger)),
                             );
                         }
-                        body = body.child(controls);
+                        body = body.child(item_panel.child(controls));
                     }
                 }
             },
@@ -636,26 +696,30 @@ impl Desktop {
                         })),
                 );
                 if login_enabled.is_ok() {
-                    startup = startup.child(t.button(
-                        if registered { "Turn off" } else { "Turn on" },
-                        cx.listener(move |s, _, _, cx| {
-                            s.notice = match login::set_enabled(!registered) {
-                                Ok(()) if registered => "Launch at login turned off".into(),
-                                Ok(()) => "Launch at login turned on".into(),
-                                Err(error) => format!("{error:#}"),
-                            };
-                            cx.notify();
-                        }),
-                    ));
+                    startup = startup.child(
+                        t.button(
+                            "Launch at login",
+                            cx.listener(move |s, _, _, cx| {
+                                let enabled = !registered;
+                                s.notice = match login::set_enabled(enabled) {
+                                    Ok(()) if !enabled => "Launch at login turned off".into(),
+                                    Ok(()) => "Launch at login turned on".into(),
+                                    Err(error) => format!("{error:#}"),
+                                };
+                                cx.notify();
+                            }),
+                        )
+                        .kind(Kind::Switch(registered)),
+                    );
                 }
-                body = body.child(startup).child(t.rule().my_2());
+                body = body.child(t.panel().p_4().child(startup));
                 for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
                     let paths = match group {
                         "Exclusions" => &self.settings.excluded,
                         "Full System drives" => &self.settings.drives,
                         _ => &self.settings.quick,
                     };
-                    let mut section = column().id(group).gap_2().child(
+                    let mut section = t.panel().p_4().id(group).gap_2().child(
                         row()
                             .justify_between()
                             .child(heading(17.).child(group))
@@ -694,20 +758,24 @@ impl Desktop {
                                             cx.notify()
                                         }),
                                     )
-                                    .text_color(t.danger),
+                                    .kind(Kind::Danger),
                                 ),
                         );
                     }
-                    body = body.child(section).child(t.rule().my_2());
+                    body = body.child(section);
                 }
-                body = body.child(heading(17.).child("Engine and signatures"));
+                let mut engine = t
+                    .panel()
+                    .p_4()
+                    .gap_3()
+                    .child(heading(17.).child("Engine and signatures"));
                 for label in ["Scanner", "Daemon socket", "FreshClam"] {
                     let p = match label {
                         "Scanner" => &self.settings.scanner,
                         "Daemon socket" => &self.settings.socket,
                         _ => &self.settings.updater,
                     };
-                    body = body.child(
+                    engine = engine.child(
                         row()
                             .id(label)
                             .child(
@@ -732,31 +800,35 @@ impl Desktop {
                             )),
                     )
                 }
-                body = body.child(
+                engine = engine.child(
                     row()
                         .child(t.detail().flex_1().child(self.version.clone()))
-                        .child(t.button(
-                            if self.updating {
-                                "Updating…"
-                            } else {
-                                "Update now"
-                            },
-                            cx.listener(|s, _, _, cx| {
-                                if s.updating {
-                                    return;
-                                }
-                                s.updating = true;
-                                s.notice = "Checking signatures…".into();
-                                let settings = s.settings.clone();
-                                let tx = s.tx.clone();
-                                std::thread::spawn(move || {
-                                    let message = scan::update(&settings);
-                                    let _ = tx.send(Event::Notice(message));
-                                });
-                                cx.notify()
-                            }),
-                        )),
+                        .child(
+                            t.button(
+                                if self.updating {
+                                    "Updating…"
+                                } else {
+                                    "Update now"
+                                },
+                                cx.listener(|s, _, _, cx| {
+                                    if s.updating {
+                                        return;
+                                    }
+                                    s.updating = true;
+                                    s.notice = "Checking signatures…".into();
+                                    let settings = s.settings.clone();
+                                    let tx = s.tx.clone();
+                                    std::thread::spawn(move || {
+                                        let message = scan::update(&settings);
+                                        let _ = tx.send(Event::Notice(message));
+                                    });
+                                    cx.notify()
+                                }),
+                            )
+                            .when(self.updating, |button| button.kind(Kind::Loading)),
+                        ),
                 );
+                body = body.child(engine);
             }
         }
         body
@@ -779,48 +851,79 @@ fn confirm(message: &str) -> bool {
 }
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = Theme::new(window);
-        let compact = window.viewport_size().width < px(830.);
+        let t = Palette::new(window);
+        let compact = compact_layout(window);
         let busy = self.active.load(Ordering::Relaxed);
         let mut nav = column()
-            .w(px(if compact { 166. } else { 210. }))
+            .w(px(sidebar_width(compact)))
             .h_full()
-            .bg(t.rail)
-            .border_r_1()
-            .border_color(t.line)
-            .px_3()
-            .py_6()
+            .when(self.glass_sidebar, |rail| {
+                rail.px(px(if compact { 16. } else { 20. }))
+                    .pt(px(54.))
+                    .pb(px(32.))
+            })
+            .when(!self.glass_sidebar, |rail| {
+                rail.bg(t.rail.opacity(0.80))
+                    .border_r_1()
+                    .border_color(t.ink.opacity(0.10))
+                    .px_3()
+                    .py_6()
+            })
             .gap_1()
             .child(
                 row()
                     .px_2()
                     .mb_6()
                     .gap_2()
-                    .child(icon("brand", 31., t.accent))
-                    .child(heading(21.).child("ClamAV")),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(36.))
+                            .rounded(px(11.))
+                            .bg(rgb(0x007b6e))
+                            .child(icon("brand", 25., rgb(0xffffff))),
+                    )
+                    .child(heading(20.).child("ClamAV")),
             );
         for p in ["Scan", "Session", "Quarantine", "Settings"] {
             let selected = self.page == p;
             let color = if selected { t.accent } else { t.ink };
             nav = nav.child(
-                t.control(
-                    p,
-                    cx.listener(move |s, _, _, cx| {
+                Button::new(p)
+                    .ghost()
+                    .rounded(px(14.))
+                    .aria_selected(selected)
+                    .accessibility_label(if busy && p == "Session" {
+                        "Session, scanning"
+                    } else {
+                        p
+                    })
+                    .on_click(cx.listener(move |s, _, _, cx| {
                         s.page = p;
                         cx.notify()
-                    }),
-                )
-                .h(px(40.))
-                .text_color(color)
-                .when(selected, |d| {
-                    d.bg(t.selection).font_weight(FontWeight::SEMIBOLD)
-                })
-                .hover(move |d| d.bg(t.selection))
-                .child(icon(p, 19., color))
-                .child(p)
-                .when(busy && p == "Session", |d| {
-                    d.child(div().size(px(7.)).rounded_full().bg(t.accent))
-                }),
+                    }))
+                    .h(px(40.))
+                    .w_full()
+                    .text_color(color)
+                    .when(selected, |d| {
+                        d.bg(t.selection.opacity(0.85))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(
+                        row()
+                            .w_full()
+                            .gap_3()
+                            .child(
+                                Badge::new()
+                                    .when(busy && p == "Session", |badge| {
+                                        badge.dot().color(t.accent)
+                                    })
+                                    .child(icon(p, 18., color)),
+                            )
+                            .child(p),
+                    ),
             );
         }
         let (version, status) = self
@@ -828,43 +931,73 @@ impl Render for Desktop {
             .split_once(" · ")
             .unwrap_or((&self.version, "Signature age unknown"));
         let (state, age) = status.split_once(" (").unwrap_or((status, ""));
-        let health = if state == "Signatures current" {
-            t.success
-        } else {
-            t.warning
+        let (symbol, health, summary) = match state {
+            "Signatures current" => ("verified", t.success, "Current"),
+            "Signatures outdated" => ("warning", t.warning, "Outdated"),
+            _ => ("warning", t.warning, "Age unknown"),
+        };
+        let engine = version.split('/').next().unwrap_or_default();
+        let entry = |symbol, color, title: &'static str, detail: Div| {
+            row()
+                .items_start()
+                .gap_2()
+                .child(div().mt(px(1.)).child(icon(symbol, 16., color)))
+                .child(
+                    column()
+                        .flex_1()
+                        .gap(px(2.))
+                        .child(heading(13.).child(title))
+                        .child(detail.text_size(px(12.))),
+                )
         };
         nav = nav.child(div().flex_1()).child(
             column()
-                .px_2()
-                .gap_1()
-                .child(t.rule().mb_3())
-                .child(
-                    row()
-                        .gap_2()
-                        .child(icon("database", 16., t.muted))
-                        .child(heading(13.).child("Local engine")),
-                )
-                .child(
-                    t.detail()
-                        .mt_1()
-                        .child(version.split('/').next().unwrap_or_default().to_owned()),
-                )
-                .child(t.detail().text_color(health).child(state.to_owned()))
-                .when(!age.is_empty(), |d| {
-                    d.child(t.detail().child(age.trim_end_matches(')').to_owned()))
-                }),
+                .rounded(px(16.))
+                .bg(t.surface.opacity(0.72))
+                .border_1()
+                .border_color(t.ink.opacity(0.08))
+                .px(px(if compact { 9. } else { 14. }))
+                .py_3()
+                .gap_2()
+                .child(entry(
+                    "database",
+                    t.accent,
+                    "Local engine",
+                    t.detail().child(engine.to_owned()),
+                ))
+                .child(div().h(px(1.)).bg(t.ink.opacity(0.09)))
+                .child(entry(
+                    symbol,
+                    health,
+                    "Signatures",
+                    t.detail().child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_x_1()
+                            .child(
+                                div()
+                                    .text_color(health)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(summary),
+                            )
+                            .when(!age.is_empty(), |d| {
+                                d.child(format!("· {}", age.trim_end_matches(')')))
+                            }),
+                    ),
+                )),
         );
 
         div()
             .size_full()
             .flex()
-            .bg(t.paper)
             .text_color(t.ink)
             .text_size(px(14.))
             .child(nav)
             .child(
                 div()
                     .id(self.page)
+                    .bg(t.paper)
                     .min_w_0()
                     .flex_1()
                     .h_full()
@@ -874,13 +1007,27 @@ impl Render for Desktop {
                             .mx_auto()
                             .max_w(px(880.))
                             .px(px(if compact { 20. } else { 36. }))
-                            .py_6()
-                            .gap_4()
-                            .child(heading(27.).child(if self.page == "Scan" {
-                                "Scan files"
-                            } else {
-                                self.page
-                            }))
+                            .py_8()
+                            .gap_5()
+                            .child(
+                                column()
+                                    .gap_1()
+                                    .child(heading(30.).child(Label::new(if self.page == "Scan" {
+                                        "Scan files"
+                                    } else {
+                                        self.page
+                                    })))
+                                    .child(t.detail().child(match self.page {
+                                        "Scan" => "Check files on this device with ClamAV.",
+                                        "Session" => "Follow scan progress and review findings.",
+                                        "Quarantine" => {
+                                            "Review isolated files, restore them, or delete them."
+                                        }
+                                        _ => {
+                                            "Manage scan locations, startup, and the local engine."
+                                        }
+                                    })),
+                            )
                             .when(!self.notice.is_empty(), |d| {
                                 d.child(
                                     row()
@@ -888,16 +1035,19 @@ impl Render for Desktop {
                                         .rounded_md()
                                         .bg(t.tint)
                                         .child(div().flex_1().child(self.notice.clone()))
-                                        .child(t.button(
-                                            "Dismiss",
-                                            cx.listener(|s, _, _, cx| {
-                                                s.notice.clear();
-                                                cx.notify()
-                                            }),
-                                        )),
+                                        .child(
+                                            t.button(
+                                                "Dismiss",
+                                                cx.listener(|s, _, _, cx| {
+                                                    s.notice.clear();
+                                                    cx.notify()
+                                                }),
+                                            )
+                                            .kind(Kind::Dismiss),
+                                        ),
                                 )
                             })
-                            .child(self.render_panel(t, busy, cx)),
+                            .child(self.render_panel(t, busy, compact, cx)),
                     ),
             )
             .on_drop(cx.listener(|s, p: &ExternalPaths, _, cx| {
@@ -908,7 +1058,8 @@ impl Render for Desktop {
 }
 struct DesktopSession {
     desktop: Entity<Desktop>,
-    window: Option<WindowHandle<Desktop>>,
+    window: Option<AnyWindowHandle>,
+    opening: bool,
     tray: Option<tray::Tray>,
 }
 
@@ -920,20 +1071,34 @@ impl DesktopSession {
     }
 }
 
-fn open_desktop(cx: &mut App) -> anyhow::Result<()> {
-    let session = cx.global::<DesktopSession>();
-    if let Some(handle) = session.window
+fn open_desktop(cx: &mut App, quit_on_error: bool) {
+    if let Some(handle) = cx.global::<DesktopSession>().window
         && handle
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
     {
         cx.activate(true);
-        return Ok(());
+        return;
     }
 
-    let desktop = cx.global::<DesktopSession>().desktop.clone();
-    let window = cx.open_window(
+    let session = cx.global::<DesktopSession>();
+    if session.opening {
+        return;
+    }
+    let desktop = session.desktop.clone();
+    cx.global_mut::<DesktopSession>().opening = true;
+    #[cfg(target_os = "macos")]
+    let unified = glass::supported();
+    #[cfg(not(target_os = "macos"))]
+    let unified = false;
+    let window = gpui_kit::open_window(
         WindowOptions {
+            window_background: WindowBackgroundAppearance::Blurred,
+            titlebar: Some(TitlebarOptions {
+                appears_transparent: unified,
+                traffic_light_position: unified.then(|| point(px(26.), px(22.))),
+                title: Some("ClamAV UI".into()),
+            }),
             window_min_size: Some(size(px(680.), px(480.))),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
@@ -942,10 +1107,19 @@ fn open_desktop(cx: &mut App) -> anyhow::Result<()> {
             ))),
             ..Default::default()
         },
-        |window, cx| {
+        cx,
+        move |window, cx| {
+            Palette::sync(window, cx);
+            #[cfg(target_os = "macos")]
+            desktop.update(cx, |desktop, cx| {
+                desktop.glass_sidebar = glass::install(window, cx);
+            });
             desktop.update(cx, |_, cx| {
-                cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                    .detach();
+                cx.observe_window_appearance(window, |_, window, cx| {
+                    Palette::sync(window, cx);
+                    cx.notify();
+                })
+                .detach();
             });
             window.on_window_should_close(cx, |_, cx| {
                 if cx.global::<DesktopSession>().has_tray() {
@@ -965,16 +1139,31 @@ fn open_desktop(cx: &mut App) -> anyhow::Result<()> {
             });
             desktop
         },
-    )?;
-    cx.global_mut::<DesktopSession>().window = Some(window);
-    cx.activate(true);
-    Ok(())
+    );
+    cx.spawn(async move |cx| {
+        let result = window.await;
+        cx.update(|cx| {
+            let session = cx.global_mut::<DesktopSession>();
+            session.opening = false;
+            match result {
+                Ok((window, _)) => {
+                    session.window = Some(window);
+                    cx.activate(true);
+                }
+                Err(error) => {
+                    eprintln!("Could not open ClamAV: {error:#}");
+                    if quit_on_error {
+                        cx.quit();
+                    }
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 fn show_desktop(cx: &mut App) {
-    if let Err(error) = open_desktop(cx) {
-        eprintln!("Could not open ClamAV: {error:#}");
-    }
+    open_desktop(cx, false);
 }
 
 fn request_quit(cx: &mut App) {
@@ -1052,27 +1241,14 @@ fn tick_desktop(cx: &mut App) {
 
 fn main() {
     let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
-    let app = Application::new().with_assets(Icons);
+    let app = gpui_kit::application().with_assets(Icons);
     app.on_reopen(|cx| {
         if cx.has_global::<DesktopSession>() {
             show_desktop(cx);
         }
     });
     app.run(move |cx| {
-        cx.on_action(|_: &FocusNext, wcx| {
-            if let Some(window) = wcx.active_window() {
-                let _ = window.update(wcx, |_, w, _| w.focus_next());
-            }
-        });
-        cx.on_action(|_: &FocusPrevious, wcx| {
-            if let Some(window) = wcx.active_window() {
-                let _ = window.update(wcx, |_, w, _| w.focus_prev());
-            }
-        });
-        cx.bind_keys([
-            KeyBinding::new("tab", FocusNext, None),
-            KeyBinding::new("shift-tab", FocusPrevious, None),
-        ]);
+        gpui_kit::init(cx);
         let desktop = cx.new(|_| {
             let (tx, rx) = mpsc::sync_channel(128);
             let (settings, notice) = match Settings::load() {
@@ -1080,6 +1256,7 @@ fn main() {
                 Err(error) => (Settings::default(), error.to_string()),
             };
             Desktop {
+                glass_sidebar: false,
                 version: scan::signature_status(&settings),
                 settings,
                 page: "Scan",
@@ -1103,9 +1280,10 @@ fn main() {
         cx.set_global(DesktopSession {
             desktop,
             window: None,
+            opening: false,
             tray,
         });
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 let session = cx.global_mut::<DesktopSession>();
                 session.window = None;
@@ -1125,9 +1303,7 @@ fn main() {
                 cx.background_executor()
                     .timer(Duration::from_millis(150))
                     .await;
-                if cx.update(tick_desktop).is_err() {
-                    break;
-                }
+                cx.update(tick_desktop);
             }
         })
         .detach();
@@ -1135,10 +1311,7 @@ fn main() {
 }
 
 fn open_or_quit(cx: &mut App) {
-    if let Err(error) = open_desktop(cx) {
-        eprintln!("Could not open ClamAV: {error:#}");
-        cx.quit();
-    }
+    open_desktop(cx, true);
 }
 
 #[cfg(target_os = "macos")]
@@ -1157,11 +1330,11 @@ fn start_without_tray(cx: &mut App) {
                 .spawn(async { tray::Tray::new() })
                 .await
             {
-                let _ = cx.update(|cx| cx.global_mut::<DesktopSession>().tray = Some(tray));
+                cx.update(|cx| cx.global_mut::<DesktopSession>().tray = Some(tray));
                 return;
             }
         }
-        let _ = cx.update(open_or_quit);
+        cx.update(open_or_quit);
     })
     .detach();
 }

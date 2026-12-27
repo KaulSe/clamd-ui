@@ -1,7 +1,7 @@
 # ClamAV UI
 
 [![Rust](https://img.shields.io/badge/Rust-CE422B?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![GPUI](https://img.shields.io/badge/UI-GPUI-375BD2?style=flat-square)](https://www.gpui.rs/)
+[![GPUI Kit](https://img.shields.io/badge/UI-GPUI%20Kit-246145?style=flat-square)](https://gpui-kit.com/)
 [![macOS and Linux](https://img.shields.io/badge/Desktop-macOS%20%7C%20Linux-56627A?style=flat-square)](../../releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-21875A?style=flat-square)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/KaulSe/clamd-ui?style=flat-square&label=Release)](../../releases/latest)
@@ -53,7 +53,7 @@ Quick Scan uses the folders configured in Settings. Full System scans stay on th
 
 ## Build and test
 
-Install Rust and the Xcode command line tools on macOS. GPUI compiles Metal shaders at runtime. On Ubuntu, install the development packages listed in [the CI workflow](.github/workflows/build.yml).
+Install Rust 1.100 or later. On macOS, install the Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. On Ubuntu, install the development packages listed in [the CI workflow](.github/workflows/build.yml).
 
 ```sh
 cargo run --locked
@@ -86,4 +86,4 @@ Quarantine checks the staged copy with `clamscan`, verifies its digest, and reco
 
 ## License
 
-ClamAV UI is available under the [MIT License](LICENSE). The vendored [xattr](vendor/xattr/README.md) code retains its upstream MIT and Apache 2.0 notices.
+ClamAV UI is available under the [MIT License](LICENSE). Distributed builds include the [GPUI Kit Apache 2.0 license](licenses/gpui-kit-APACHE) and the [Lucide ISC notice](licenses/lucide-ISC).
