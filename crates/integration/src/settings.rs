@@ -19,7 +19,31 @@ pub struct Settings {
     pub socket: PathBuf,
     pub scanner: PathBuf,
     pub updater: PathBuf,
+    pub notifications: bool,
+    pub scan_schedule: ScanSchedule,
 }
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScanSchedule {
+    pub enabled: bool,
+    pub hour: u8,
+    pub minute: u8,
+    pub weekday: Option<u8>,
+    pub last_run: Option<String>,
+}
+
+impl Default for ScanSchedule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hour: 9,
+            minute: 0,
+            weekday: None,
+            last_run: None,
+        }
+    }
+}
+
 fn binary(name: &str) -> PathBuf {
     [
         "/opt/homebrew/bin",
@@ -58,6 +82,8 @@ impl Default for Settings {
             .unwrap_or("/run/clamav/clamd.ctl".into()),
             scanner: binary("clamscan"),
             updater: binary("freshclam"),
+            notifications: false,
+            scan_schedule: ScanSchedule::default(),
         }
     }
 }

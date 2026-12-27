@@ -29,6 +29,7 @@ mod dashboard;
 #[cfg(target_os = "macos")]
 mod glass;
 use controls::Kind;
+mod automation;
 mod login;
 mod tray;
 mod ui;
@@ -159,6 +160,9 @@ impl Desktop {
                     }
                     if self.page == "Scan" {
                         self.page = "Activity";
+                    }
+                    if self.settings.notifications && !self.quitting {
+                        automation::notify_result(&s, a.findings.len(), a.warning_count);
                     }
                     a.status = s;
                     a.elapsed = a.start.elapsed();
@@ -588,6 +592,7 @@ impl Desktop {
                     startup = startup.child(self.login_switch(registered, t, cx));
                 }
                 body = body.child(t.panel().p_4().child(startup));
+                body = body.child(self.automation_settings(t, cx));
                 for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
                     let paths = match group {
                         "Exclusions" => &self.settings.excluded,
@@ -1117,7 +1122,7 @@ fn tick_desktop(cx: &mut App) {
     let ready_to_quit = desktop.update(cx, |desktop, cx| {
         let refresh = desktop.active.load(Ordering::Relaxed) || desktop.updating;
         desktop.poll();
-        if refresh {
+        if desktop.run_due_scan() || refresh {
             cx.notify();
         }
         desktop.quitting && !desktop.active.load(Ordering::SeqCst)
