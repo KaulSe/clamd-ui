@@ -20,30 +20,7 @@ pub struct Settings {
     pub scanner: PathBuf,
     pub updater: PathBuf,
     pub notifications: bool,
-    pub scan_schedule: ScanSchedule,
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ScanSchedule {
-    pub enabled: bool,
-    pub hour: u8,
-    pub minute: u8,
-    pub weekday: Option<u8>,
-    pub last_run: Option<String>,
-}
-
-impl Default for ScanSchedule {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            hour: 9,
-            minute: 0,
-            weekday: None,
-            last_run: None,
-        }
-    }
-}
-
 fn binary(name: &str) -> PathBuf {
     [
         "/opt/homebrew/bin",
@@ -83,27 +60,49 @@ impl Default for Settings {
             scanner: binary("clamscan"),
             updater: binary("freshclam"),
             notifications: false,
-            scan_schedule: ScanSchedule::default(),
         }
     }
 }
+pub const SETTINGS_FILE: &str = "settings.yaml";
+
+pub(crate) fn read_optional(path: &Path) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("Cannot read {}", path.display())),
+    }
+}
+
+pub(crate) fn atomic(path: &Path, raw: &str) -> Result<()> {
+    use std::io::Write;
+    let dir = path.parent().context("Configuration path has no parent")?;
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(raw.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
 impl Settings {
     pub fn load() -> Result<Self> {
-        let p = dirs().config_dir().join("settings.toml");
-        if !p.exists() {
-            return Ok(Self::default());
-        }
-        Ok(toml::from_str(&fs::read_to_string(p)?)?)
+        Self::load_from(dirs().config_dir())
     }
+
+    fn load_from(dir: &Path) -> Result<Self> {
+        let path = dir.join(SETTINGS_FILE);
+        let Some(raw) = read_optional(&path)? else {
+            return Ok(Self::default());
+        };
+        serde_yaml_ng::from_str(&raw).context("Invalid settings.yaml")
+    }
+
     pub fn save(&self) -> Result<()> {
-        let d = dirs();
-        fs::create_dir_all(d.config_dir())?;
-        let mut f = tempfile::NamedTempFile::new_in(d.config_dir())?;
-        use std::io::Write;
-        f.write_all(toml::to_string(self)?.as_bytes())?;
-        f.persist(d.config_dir().join("settings.toml"))
-            .context("save settings")?;
-        Ok(())
+        atomic(
+            &dirs().config_dir().join(SETTINGS_FILE),
+            &serde_yaml_ng::to_string(self)?,
+        )
+        .context("Cannot save settings")
     }
 }
 

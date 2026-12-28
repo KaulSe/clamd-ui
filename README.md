@@ -49,9 +49,71 @@ Turn on **Start at login** in Overview or Settings to start ClamAV in the backgr
 
 On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, ClamAV opens its window at login and exits when you close the last window.
 
-## Notifications and scheduled scans
+## Scheduled scans
 
-In **Settings → Notifications and scheduled scans**, turn on scan result notifications or set a daily or weekly Quick Scan. Click the day, hour, or minute to adjust the schedule. Scheduled scans use your Quick Scan folders and local time. If ClamAV is running later on the scheduled day, it can catch up once the app is idle. Enable **Start at login** to keep ClamAV available in the background after signing in.
+Open **Scheduled Scans** to manage Quick Scan, JavaScript and Python packages, and custom folder scans. On a fresh installation, choose which package scans to enable or click **Skip**. The first interval starts when you enable a schedule. Package presets start unchecked and suggest six hours. **New folder scan** opens a dialog to create a disabled schedule with a 24-hour interval.
+
+Quick Scan starts disabled and uses the folders in **Settings**.
+
+1. Review **Development folders**. The app suggests existing folders named `Projects`, `Developer` and `Code` in your home directory. Add or remove folders to change the search area for both presets.
+2. Click **Edit…** to select package categories or adjust timing. Use the plus and minus buttons to adjust an interval or switch to a fixed local time. Click the day, hour and minute to cycle through values. Click **Save changes** to apply your edits or **Cancel** to discard them.
+3. **Run now** works even when disabled and leaves the next scheduled time unchanged.
+4. Choose **Enable** for automatic scans. Results appear in **Activity** for the current session. Each schedule also retains its last outcome across restarts.
+
+Schedules run while the app is open, including in the tray. Enable **Start at login** in Settings to start in the background. After sleep or a restart, each overdue schedule runs once when the scanner is free, oldest first. A canceled or failed attempt waits for the next scheduled time. You can retry manually.
+
+### Package locations
+
+| Preset | Installed | Stores | Caches |
+| --- | --- | --- | --- |
+| JavaScript | Project `node_modules` for npm, pnpm, Yarn and Bun, plus common user npm and pnpm global folders | `~/Library/pnpm/store`, `~/.local/share/pnpm/store`, `~/.pnpm-store` | `~/.npm/_cacache`, pnpm and Yarn Classic under `~/Library/Caches` or `~/.cache`, Yarn project `.yarn/cache` and global `~/.yarn/berry/cache`, and Bun `~/.bun/install/cache` |
+| Python | `site-packages` in project environments, `~/.local/lib` and `~/Library/Python` | uv Python installations in `~/.local/share/uv/python` | pip and uv under `~/Library/Caches` or `~/.cache` |
+
+Discovery uses common locations without running package managers. For system installations, relocated stores or other layouts, add a custom folder scan. Discovery respects exclusions, skips symbolic links and quarantine, and stays on each selected filesystem. A missing target or empty scan does not count as a successful clean scan.
+
+ClamAV checks files after download or installation. An install script may already have run before the next scan. These scans do not check lockfiles against vulnerability advisories.
+
+### Edit schedules and package locations in YAML
+
+The Scheduled Scans page shows the location of `scans.yaml`, beside `settings.yaml`. The app creates that file with editable JavaScript and Python discovery rules.
+
+To add another package manager, add a preset under `discovery.presets` and reference it in a scan under `scans`. For example, merge these entries into the generated file to scan Cargo's downloaded sources and Git checkouts.
+
+```yaml
+version: 1
+discovery:
+  roots: ["~/Projects", "~/Code"]
+  presets:
+    cargo:
+      stores:
+        paths:
+          - ~/.cargo/registry/src
+          - ~/.cargo/git/checkouts
+scans:
+  - id: cargo
+    name: Cargo packages
+    enabled: false
+    scanner: clamav
+    preset: cargo
+    targets: [stores]
+    interval: 1d
+  - id: downloads
+    name: Weekly downloads
+    enabled: false
+    scanner: clamav
+    paths: ["~/Downloads"]
+    time: "09:30"
+    weekday: 0
+```
+
+- Define rules under `installed`, `stores` or `caches`. Use `paths` for direct scan locations, `find` for directory names or suffixes to look for under shared project roots, and `search_paths` for extra roots to search with `find`. Paths must be absolute or start with `~/`.
+- Give each scan a stable, unique ID. Use the reserved `quick` preset and ID for Quick Scan. For an explicit folder scan, use `paths` at the scan level.
+- Set an interval such as `30m`, `6h` or `1d`, up to 366 days. For a fixed schedule, use quoted local `time` and optionally `weekday` from 0 for Monday through 6 for Sunday.
+- External edits load when idle or when opening the page. If a file is invalid or a save conflicts, correct it and click **Reload**. Saving from the UI rewrites YAML formatting and comments. Run history is stored separately in `schedule-state.yaml`.
+
+## Notifications
+
+Enable scan result notifications in **Settings → Notifications**.
 
 On macOS, copy the packaged app to Applications and allow notifications when prompted. macOS can reject notification requests from apps launched from a temporary directory. If notifications arrive silently, check the app’s banner and Focus settings. On Linux, install `notify-send` (provided by `libnotify-bin` on Debian and Ubuntu) and use a desktop session with a notification service.
 

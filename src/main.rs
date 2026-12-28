@@ -31,6 +31,7 @@ mod glass;
 use controls::Kind;
 mod automation;
 mod login;
+mod scheduled_scans;
 mod tray;
 mod ui;
 use ui::*;
@@ -65,6 +66,8 @@ struct Desktop {
     footer_hovered: bool,
     #[cfg(target_os = "macos")]
     scan_window: Option<glass::ScanWindow>,
+    schedules: automation::Schedules,
+    schedule_editor: Option<scheduled_scans::ScheduleEditor>,
     settings: Settings,
     page: &'static str,
     preset: &'static str,
@@ -87,10 +90,15 @@ impl Desktop {
         if self.quitting || roots.is_empty() || self.active.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.begin_attempt(title, roots.clone());
+        self.page = "Scan";
+        self.launch_worker(roots, force);
+    }
+    fn begin_attempt(&mut self, title: &str, roots: Vec<PathBuf>) {
         self.cancel = Arc::new(AtomicBool::new(false));
         self.attempts.push(Attempt {
             title: title.into(),
-            roots: roots.clone(),
+            roots,
             backend: "Connecting".into(),
             status: "Scanning".into(),
             processed: 0,
@@ -104,11 +112,12 @@ impl Desktop {
             start: Instant::now(),
             elapsed: Duration::ZERO,
         });
-        self.page = "Scan";
         self.paused = Arc::new(AtomicBool::new(false));
         self.pause_started = None;
         self.findings_open = false;
         self.pause_duration = Duration::ZERO;
+    }
+    fn launch_worker(&self, roots: Vec<PathBuf>, force: bool) {
         scan::run_desktop_pausable(
             self.settings.clone(),
             roots,
@@ -119,6 +128,7 @@ impl Desktop {
         );
     }
     fn poll(&mut self) {
+        self.poll_discovery();
         for _ in 0..2048 {
             let Ok(e) = self.rx.try_recv() else { break };
             if let Event::Notice(n) = e {
@@ -155,15 +165,22 @@ impl Desktop {
                     unreachable!("desktop events are aggregated by the worker")
                 }
                 Event::End(s) => {
+                    let s = if s == "Completed" && a.processed == 0 && self.schedules.running_job()
+                    {
+                        "No files scanned".to_string()
+                    } else {
+                        s
+                    };
                     if self.notice == "Canceling scan…" {
                         self.notice.clear()
                     }
-                    if self.page == "Scan" {
+                    if self.page == "Scan" && !self.schedules.automatic() {
                         self.page = "Activity";
                     }
                     if self.settings.notifications && !self.quitting {
                         automation::notify_result(&s, a.findings.len(), a.warning_count);
                     }
+                    self.schedules.finish(&s, a.findings.len(), a.warning_count);
                     a.status = s;
                     a.elapsed = a.start.elapsed();
                     self.active.store(false, Ordering::SeqCst)
@@ -348,6 +365,7 @@ impl Desktop {
     fn render_panel(&self, t: Palette, busy: bool, compact: bool, cx: &mut Context<Self>) -> Div {
         let mut body = column().gap_3();
         match self.page {
+            "Scheduled Scans" => return self.schedule_page(t, cx),
             "Database" => return self.database_page(t, compact, cx),
             "Overview" => return self.overview(t, busy, compact, cx),
             "Scan" if busy => return self.current_scan(t, compact, cx),
@@ -726,7 +744,8 @@ impl Render for Desktop {
         let t = Palette::new(window);
         let compact = compact_layout(window);
         let busy = self.active.load(Ordering::Relaxed);
-        let show_scan = matches!(self.page, "Overview" | "Scan") && !busy;
+        let show_scan =
+            matches!(self.page, "Overview" | "Scan") && !busy && self.schedule_editor.is_none();
         let diameter = if window.viewport_size().height < px(580.) {
             78.
         } else {
@@ -751,7 +770,7 @@ impl Render for Desktop {
         } else {
             diameter + 32.
         };
-        let short = window.viewport_size().height < px(580.);
+        let short = window.viewport_size().height < px(630.);
         let compact_panel = compact
             || short
             || (self.page == "Overview"
@@ -794,6 +813,7 @@ impl Render for Desktop {
         for p in [
             "Overview",
             "Scan",
+            "Scheduled Scans",
             "Activity",
             "Quarantine",
             "Database",
@@ -822,10 +842,13 @@ impl Render for Desktop {
                         if p == "Quarantine" {
                             s.quarantine = load_quarantine();
                         }
+                        if p == "Scheduled Scans" {
+                            s.reload_schedules();
+                        }
                         s.page = p;
                         cx.notify()
                     }))
-                    .h(px(if short { 34. } else { 46. }))
+                    .h(px(if short { 31. } else { 44. }))
                     .w_full()
                     .text_color(color)
                     .when(selected, |d| {
@@ -842,7 +865,13 @@ impl Render for Desktop {
                                     .when(busy && p == "Scan", |badge| badge.dot().color(t.accent))
                                     .child(icon(p, 20., if selected { t.accent } else { t.muted })),
                             )
-                            .child(div().text_size(px(15.)).child(p)),
+                            .child(div().text_size(px(15.)).child(
+                                if compact && p == "Scheduled Scans" {
+                                    "Schedules"
+                                } else {
+                                    p
+                                },
+                            )),
                     ),
             );
         }
@@ -865,48 +894,49 @@ impl Render for Desktop {
                         .child(detail.text_size(px(12.))),
                 )
         };
-        nav = nav.child(div().flex_1()).child(
-            Button::new("sidebar-database")
-                .ghost()
-                .w_full()
-                .h_auto()
-                .p_0()
-                .accessibility_label(format!("Database, {engine}, {summary}"))
-                .tooltip(self.database_tooltip())
-                .on_click(cx.listener(|s, _, _, cx| {
-                    s.page = "Database";
-                    cx.notify()
-                }))
-                .child(
-                    column()
-                        .w_full()
-                        .text_color(t.ink)
-                        .rounded(px(16.))
-                        .bg(t.surface.opacity(0.72))
-                        .border_1()
-                        .border_color(t.ink.opacity(0.08))
-                        .px(px(if compact { 9. } else { 14. }))
-                        .py_3()
-                        .gap_2()
-                        .child(entry(
-                            "database",
-                            t.accent,
-                            "Local engine",
-                            t.detail().child(engine.to_owned()),
-                        ))
-                        .child(div().h(px(1.)).bg(t.ink.opacity(0.09)))
-                        .child(entry(
-                            symbol,
-                            health,
-                            "Signatures",
-                            t.detail()
-                                .text_color(health)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(summary),
-                        )),
-                ),
-        );
-
+        if window.viewport_size().height >= px(535.) {
+            nav = nav.child(div().flex_1()).child(
+                Button::new("sidebar-database")
+                    .ghost()
+                    .w_full()
+                    .h_auto()
+                    .p_0()
+                    .accessibility_label(format!("Database, {engine}, {summary}"))
+                    .tooltip(self.database_tooltip())
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.page = "Database";
+                        cx.notify()
+                    }))
+                    .child(
+                        column()
+                            .w_full()
+                            .text_color(t.ink)
+                            .rounded(px(16.))
+                            .bg(t.surface.opacity(0.72))
+                            .border_1()
+                            .border_color(t.ink.opacity(0.08))
+                            .px(px(if compact { 9. } else { 14. }))
+                            .py_3()
+                            .gap_2()
+                            .child(entry(
+                                "database",
+                                t.accent,
+                                "Local engine",
+                                t.detail().child(engine.to_owned()),
+                            ))
+                            .child(div().h(px(1.)).bg(t.ink.opacity(0.09)))
+                            .child(entry(
+                                symbol,
+                                health,
+                                "Signatures",
+                                t.detail()
+                                    .text_color(health)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(summary),
+                            )),
+                    ),
+            );
+        }
         div()
             .size_full()
             .flex()
@@ -948,6 +978,15 @@ impl Render for Desktop {
                                     .when(self.page != "Scan" || busy, |d| {
                                         d.child(heading(30.).child(Label::new(self.page)))
                                     })
+                                    .when(
+                                        !self.schedules.error.is_empty()
+                                            && self.page != "Scheduled Scans",
+                                        |d| {
+                                            d.child(t.detail().text_color(t.danger).child(
+                                                "Check Scheduled Scans for a configuration error.",
+                                            ))
+                                        },
+                                    )
                                     .when(!self.notice.is_empty(), |d| {
                                         d.child(
                                             row()
@@ -975,8 +1014,11 @@ impl Render for Desktop {
                         d.child(self.scan_footer(t, diameter, window, cx))
                     }),
             )
+            .children(self.schedule_dialog(t, window, cx))
             .on_drop(cx.listener(|s, p: &ExternalPaths, _, cx| {
-                s.start("Custom scan", p.paths().into(), false);
+                if s.schedule_editor.is_none() {
+                    s.start("Custom scan", p.paths().into(), false);
+                }
                 cx.notify()
             }))
     }
@@ -1187,7 +1229,15 @@ fn main() {
                 Ok(settings) => (settings, String::new()),
                 Err(error) => (Settings::default(), error.to_string()),
             };
+            let schedules = automation::Schedules::open(&notice);
+            let page = if schedules.setup() {
+                "Scheduled Scans"
+            } else {
+                "Overview"
+            };
             Desktop {
+                schedules,
+                schedule_editor: None,
                 illustrations: Illustrations::new(cx),
                 glass_sidebar: false,
                 footer_hovered: false,
@@ -1195,7 +1245,7 @@ fn main() {
                 scan_window: None,
                 database: scan::DatabaseInfo::load(&settings),
                 settings,
-                page: "Overview",
+                page,
                 preset: "Quick scan",
                 quarantine: load_quarantine(),
                 attempts: vec![],

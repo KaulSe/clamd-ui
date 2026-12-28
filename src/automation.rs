@@ -1,7 +1,7 @@
 use super::*;
-use chrono::{Datelike, Local, Timelike};
+use chrono::Local;
 
-const DAYS: [&str; 7] = [
+pub(super) const DAYS: [&str; 7] = [
     "Monday",
     "Tuesday",
     "Wednesday",
@@ -12,85 +12,31 @@ const DAYS: [&str; 7] = [
 ];
 
 impl Desktop {
-    pub(super) fn run_due_scan(&mut self) -> bool {
-        let schedule = &self.settings.scan_schedule;
-        if !schedule.enabled
-            || self.quitting
-            || self.active.load(Ordering::Relaxed)
-            || self.settings.quick.is_empty()
-        {
-            return false;
-        }
-        let now = Local::now();
-        if schedule
-            .weekday
-            .is_some_and(|day| u32::from(day) != now.weekday().num_days_from_monday())
-            || (now.hour(), now.minute()) < (u32::from(schedule.hour), u32::from(schedule.minute))
-        {
-            return false;
-        }
-        let today = now.date_naive().to_string();
-        if schedule
-            .last_run
-            .as_ref()
-            .is_some_and(|last| last >= &today)
-        {
-            return false;
-        }
-        self.settings.scan_schedule.last_run = Some(today);
-        if let Err(error) = self.settings.save() {
-            self.notice = format!("Could not record the scheduled scan: {error}");
-        }
-        self.start("Scheduled Quick Scan", self.settings.quick.clone(), false);
-        true
-    }
-
     pub(super) fn automation_settings(&self, t: Palette, cx: &mut Context<Self>) -> Div {
-        let schedule = &self.settings.scan_schedule;
-        let frequency = schedule
-            .weekday
-            .and_then(|day| DAYS.get(day as usize))
-            .copied()
-            .unwrap_or("Every day");
-        t.panel().p_4().gap_3()
-            .child(heading(17.).child("Notifications and scheduled scans"))
-            .child(row().justify_between()
-                .child(heading(14.).child("Scan result notifications"))
-                .child(t.button(if self.settings.notifications { "Disable notifications" } else { "Enable notifications" },
-                    cx.listener(|s, _, _, cx| {
-                        s.settings.notifications = !s.settings.notifications;
-                        if s.settings.notifications { request_permission(); }
-                        s.save();
-                        cx.notify();
-                    }))))
-            .child(row().justify_between()
-                .child(heading(14.).child(if schedule.enabled { "Scheduled Quick Scan · On" } else { "Scheduled Quick Scan · Off" }))
-                .child(t.button(if schedule.enabled { "Disable schedule" } else { "Enable schedule" },
-                    cx.listener(|s, _, _, cx| {
-                        s.settings.scan_schedule.enabled = !s.settings.scan_schedule.enabled;
-                        s.save();
-                        cx.notify();
-                    }))))
-            .child(row().flex_wrap().gap_2()
-                .child(t.button(frequency, cx.listener(|s, _, _, cx| {
-                    let day = &mut s.settings.scan_schedule.weekday;
-                    *day = match *day { None => Some(0), Some(n) if n < 6 => Some(n+1), _ => None };
-                    s.save();
-                    cx.notify();
-                })))
-                .child(t.button(format!("{:02} h", schedule.hour), cx.listener(|s, _, _, cx| {
-                    let hour = &mut s.settings.scan_schedule.hour;
-                    *hour = hour.wrapping_add(1) % 24;
-                    s.save();
-                    cx.notify();
-                })))
-                .child(t.button(format!("{:02} min", schedule.minute), cx.listener(|s, _, _, cx| {
-                    let minute = &mut s.settings.scan_schedule.minute;
-                    *minute = ((*minute / 5 + 1) % 12) * 5;
-                    s.save();
-                    cx.notify();
-                }))))
-            .child(t.detail().child("Click the day, hour or minutes to change the schedule. Uses local time and Quick Scan folders while ClamAV is running, including in the background."))
+        t.panel()
+            .p_4()
+            .gap_3()
+            .child(heading(17.).child("Notifications"))
+            .child(
+                row()
+                    .justify_between()
+                    .child(heading(14.).child("Scan result notifications"))
+                    .child(t.button(
+                        if self.settings.notifications {
+                            "Disable notifications"
+                        } else {
+                            "Enable notifications"
+                        },
+                        cx.listener(|s, _, _, cx| {
+                            s.settings.notifications = !s.settings.notifications;
+                            if s.settings.notifications {
+                                request_permission();
+                            }
+                            s.save();
+                            cx.notify();
+                        }),
+                    )),
+            )
     }
 }
 
@@ -212,3 +158,256 @@ objc2::define_class!(
         }
     }
 );
+
+use clamd_integration::{
+    discovery::{self, Found},
+    schedules::{Config, Job, Store},
+};
+
+pub(super) struct Schedules {
+    pub store: Option<Store>,
+    lock: Option<std::fs::File>,
+    pub error: String,
+    pub choices: [bool; 2],
+    running: Option<String>,
+    finding: Option<mpsc::Receiver<Found>>,
+    checked: Option<Instant>,
+}
+impl Schedules {
+    pub fn open(load_error: &str) -> Self {
+        let mut s = Self {
+            store: None,
+            lock: None,
+            error: String::new(),
+            choices: [false; 2],
+            running: None,
+            finding: None,
+            checked: None,
+        };
+        if load_error.is_empty() {
+            s.reload()
+        } else {
+            s.error = format!("Cannot load settings.yaml. {load_error}")
+        }
+        s
+    }
+    pub fn setup(&self) -> bool {
+        self.store.as_ref().is_some_and(|s| s.state.setup)
+    }
+    pub fn reload(&mut self) {
+        let result = if let Some(store) = &mut self.store {
+            store.reload().and_then(|_| store.persist())
+        } else {
+            if self.lock.is_none() {
+                match Store::acquire_lock() {
+                    Ok(lock) => self.lock = Some(lock),
+                    Err(e) => {
+                        self.error = format!("{e:#}");
+                        return;
+                    }
+                }
+            }
+            Store::open().map(|store| self.store = Some(store))
+        };
+        self.error = result.err().map(|e| format!("{e:#}")).unwrap_or_default();
+    }
+    pub fn change(&mut self, edit: impl FnOnce(&mut Config)) {
+        let Some(store) = &mut self.store else { return };
+        if !self.error.is_empty() {
+            return;
+        }
+        let mut config = store.config.clone();
+        edit(&mut config);
+        if let Err(e) = store.save(config) {
+            self.error = format!("{e:#}")
+        }
+    }
+    pub fn complete_setup(&mut self, save: bool) {
+        if save {
+            let choices = self.choices;
+            self.change(|c| {
+                for j in &mut c.scans {
+                    match j.id.as_str() {
+                        "javascript" => j.enabled = choices[0],
+                        "python" => j.enabled = choices[1],
+                        _ => (),
+                    }
+                }
+            })
+        }
+        if self.error.is_empty()
+            && let Some(s) = &mut self.store
+        {
+            s.state.setup = false;
+            if let Err(e) = s.persist() {
+                s.state.setup = true;
+                self.error = e.to_string()
+            }
+        }
+    }
+    pub(super) fn finish(&mut self, status: &str, findings: usize, warnings: usize) {
+        if let Some(id) = self.running.take()
+            && let Some(s) = &mut self.store
+            && let Some(j) = s.config.scans.iter().find(|j| j.id == id)
+        {
+            let result = format!("{status} · {findings} detections · {warnings} warnings");
+            s.state.finish(
+                j,
+                result,
+                status == "Completed" && warnings == 0,
+                Local::now(),
+            );
+            if let Err(e) = s.persist() {
+                self.error = format!("{e:#}")
+            }
+        }
+    }
+    pub fn running_job(&self) -> bool {
+        self.running.is_some()
+    }
+    pub fn automatic(&self) -> bool {
+        self.running.as_ref().is_some_and(|id| {
+            self.store
+                .as_ref()
+                .is_some_and(|s| s.state.is_automatic(id))
+        })
+    }
+}
+fn worker(
+    job: Job,
+    config: Config,
+    settings: Settings,
+    stop: Arc<AtomicBool>,
+) -> mpsc::Receiver<Found> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(discovery::resolve(
+            &job,
+            &config.discovery,
+            &settings,
+            &stop,
+        ));
+    });
+    rx
+}
+impl Desktop {
+    pub(super) fn reload_schedules(&mut self) {
+        if self.schedules.store.is_none() {
+            match Settings::load() {
+                Ok(settings) => self.settings = settings,
+                Err(e) => {
+                    self.schedules.error = format!("Cannot load settings.yaml. {e:#}");
+                    return;
+                }
+            }
+        }
+        self.schedules.reload();
+    }
+    pub(super) fn run_job(&mut self, id: &str, auto: bool) {
+        if self.quitting || self.active.load(Ordering::SeqCst) {
+            self.notice = "A scan is already running.".into();
+            return;
+        }
+        let Some(s) = &mut self.schedules.store else {
+            return;
+        };
+        if !auto {
+            match s.reload() {
+                Err(e) => {
+                    self.schedules.error = format!("{e:#}");
+                    return;
+                }
+                Ok(true) => {
+                    self.notice = "Schedule changed on disk. Review it before running.".into();
+                    return;
+                }
+                _ => (),
+            }
+        }
+        let Some(j) = s.config.scans.iter().find(|j| j.id == id).cloned() else {
+            return;
+        };
+        if auto && !j.enabled {
+            return;
+        }
+        let before = s.state.clone();
+        s.state.begin(&j, auto, Local::now());
+        if let Err(e) = s.persist() {
+            s.state = before;
+            self.schedules.error = format!("{e:#}");
+            return;
+        }
+        let c = s.config.clone();
+        self.active.store(true, Ordering::SeqCst);
+        self.begin_attempt(
+            &format!(
+                "{} · {}",
+                j.title(),
+                if auto { "Scheduled" } else { "Manual" }
+            ),
+            vec![],
+        );
+        self.attempts.last_mut().unwrap().location = "Finding scan targets…".into();
+        self.schedules.running = Some(j.id.clone());
+        self.schedules.finding = Some(worker(j, c, self.settings.clone(), self.cancel.clone()));
+        if !auto {
+            self.page = "Scan"
+        }
+    }
+    pub(super) fn poll_discovery(&mut self) {
+        let Some(rx) = &self.schedules.finding else {
+            return;
+        };
+        let result = rx.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        self.schedules.finding = None;
+        let a = self.attempts.last_mut().unwrap();
+        let status = if self.cancel.load(Ordering::Relaxed) {
+            "Canceled"
+        } else if let Ok(found) = result {
+            a.warning_count = found.warning_count;
+            a.errors = found.warnings;
+            if !found.paths.is_empty() {
+                a.roots = found.paths.clone();
+                self.launch_worker(found.paths, false);
+                return;
+            }
+            "No targets found"
+        } else {
+            "Discovery failed"
+        };
+        let _ = self.tx.try_send(Event::End(status.into()));
+    }
+    pub(super) fn run_due_scan(&mut self) -> bool {
+        if self.quitting
+            || self.active.load(Ordering::Relaxed)
+            || self
+                .schedules
+                .checked
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
+            return false;
+        }
+        self.schedules.checked = Some(Instant::now());
+        let Some(store) = &mut self.schedules.store else {
+            return false;
+        };
+        if !self.schedules.error.is_empty() {
+            return false;
+        }
+        let changed = match store.reload() {
+            Ok(changed) => changed,
+            Err(e) => {
+                self.schedules.error = format!("{e:#}");
+                return true;
+            }
+        };
+        if let Some(id) = store.state.due(Local::now().timestamp()) {
+            self.run_job(&id, true);
+            return true;
+        }
+        changed
+    }
+}

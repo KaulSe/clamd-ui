@@ -52,6 +52,7 @@ impl AssetSource for Icons {
             "Scan" => {
                 "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M2 12h20"
             }
+            "Scheduled Scans" => "M4 5h16v15H4z M8 3v4m8-4v4M4 10h16M9 15h6",
             "Activity" => "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2",
             "Quarantine" => "M4 10h16v11H4z M7 10V7a5 5 0 0 1 10 0v3M12 15v2",
             "Settings" => {

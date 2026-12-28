@@ -30,6 +30,7 @@ pub struct Control {
     pub kind: Kind,
     pub palette: Palette,
     pub action: Action,
+    native: bool,
 }
 
 impl Palette {
@@ -44,6 +45,7 @@ impl Palette {
             palette: self,
             kind: Kind::Standard,
             action: Rc::new(action),
+            native: true,
         }
     }
 }
@@ -51,6 +53,11 @@ impl Palette {
 impl Control {
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    pub fn in_window(mut self) -> Self {
+        self.native = false;
         self
     }
 
@@ -87,7 +94,8 @@ impl RenderOnce for Control {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let wrapper = div().flex_shrink_0();
         #[cfg(target_os = "macos")]
-        if !matches!(self.kind, Kind::Files | Kind::Folder)
+        if self.native
+            && !matches!(self.kind, Kind::Files | Kind::Folder)
             && crate::glass::supported()
             && let Some(view) = crate::glass::control(&self, _window, _cx)
         {

@@ -21,6 +21,7 @@ The window opens at 940 × 670 and supports a minimum size of 680 × 480. Below 
 
 - **Overview** shows the latest scan outcome, local engine status, and the Start at login switch. Quick Scan floats at the bottom of the window.
 - **Scan** pairs drag and drop with presets and file pickers. During a scan, the progress ring sits above live counts, expandable findings, and the full current folder path.
+- **Scheduled Scans** groups Quick Scan, package presets and custom folders. Each schedule shows its next run and latest result. Users can preview targets, edit timing or run a scan manually.
 - **Activity** groups each attempt with its progress, scan coverage, and file actions. A total greater than zero enables the progress bar and percentage.
 - **Quarantine** groups each isolated item with its original path, state, and recovery actions.
 - **Database** shows the local engine version, signature revision and publication time. It shares the update action with Settings.

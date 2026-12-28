@@ -1,0 +1,53 @@
+version: 1
+discovery:
+  roots: ["~/Projects", "~/Developer", "~/Code"]
+  presets:
+    javascript:
+      installed:
+        find: [node_modules]
+        paths:
+          - ~/.npm-global/lib/node_modules
+          - ~/.local/lib/node_modules
+          - ~/Library/pnpm/global
+          - ~/.local/share/pnpm/global
+      stores:
+        paths:
+          - ~/Library/pnpm/store
+          - ~/.local/share/pnpm/store
+          - ~/.pnpm-store
+      caches:
+        find: [.yarn/cache]
+        paths:
+          - ~/.npm/_cacache
+          - ~/Library/Caches/pnpm
+          - ~/.cache/pnpm
+          - ~/Library/Caches/Yarn
+          - ~/.cache/yarn
+          - ~/.yarn/berry/cache
+          - ~/.bun/install/cache
+    python:
+      installed:
+        find: [site-packages]
+        search_paths: [~/.local/lib, ~/Library/Python]
+      stores:
+        paths: [~/.local/share/uv/python]
+      caches:
+        paths: [~/.cache/pip, ~/Library/Caches/pip, ~/.cache/uv, ~/Library/Caches/uv]
+scans:
+  - id: quick
+    name: Quick Scan
+    scanner: clamav
+    preset: quick
+    time: "09:00"
+  - id: javascript
+    name: JavaScript packages
+    scanner: clamav
+    preset: javascript
+    targets: [installed, stores, caches]
+    interval: 6h
+  - id: python
+    name: Python packages
+    scanner: clamav
+    preset: python
+    targets: [installed, stores, caches]
+    interval: 6h
