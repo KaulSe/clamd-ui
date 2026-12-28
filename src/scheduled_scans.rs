@@ -3,8 +3,9 @@ use automation::DAYS;
 use chrono::{Local, TimeZone, Timelike};
 use clamd_integration::schedules::{Job, TARGETS};
 use gpui_kit::base::{Dialog, DialogChangeReason};
+use gpui_kit::component::checkbox::Checkbox;
 
-fn stamp(ts: i64) -> String {
+pub(super) fn stamp(ts: i64) -> String {
     Local
         .timestamp_opt(ts, 0)
         .single()
@@ -24,7 +25,6 @@ fn action(
             cx.notify()
         }),
     )
-    .in_window()
 }
 fn edit(
     t: Palette,
@@ -117,6 +117,7 @@ impl Desktop {
         }
         let Some(store) = &ui.store else { return body };
         let c = &store.config;
+        let mut setup = None;
         if ui.setup() {
             let help = "Choose which dependencies to scan every six hours. You can change these choices later.";
             let mut welcome = t
@@ -134,22 +135,17 @@ impl Desktop {
             {
                 let on = ui.choices[i];
                 welcome = welcome.child(
-                    row()
-                        .id(("setup", i))
-                        .justify_between()
-                        .child(heading(14.).child(*name))
-                        .child(
-                            action(t, cx, if on { "Selected" } else { "Select" }, move |s| {
-                                s.schedules.choices[i] = !on
-                            })
-                            .when(on, |b| b.kind(Kind::Primary)),
-                        ),
-                )
+                    Checkbox::new(("package", i))
+                        .label(*name)
+                        .checked(on)
+                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
+                            s.schedules.choices[i] = *checked;
+                            cx.notify()
+                        })),
+                );
             }
-            return body
-                .child(welcome)
-                .child(root_panel(&c.discovery.roots, t, cx))
-                .child(
+            setup = Some(
+                welcome.child(
                     row()
                         .justify_end()
                         .child(action(t, cx, "Skip", |s| s.schedules.complete_setup(false)))
@@ -159,38 +155,41 @@ impl Desktop {
                             })
                             .kind(Kind::Primary),
                         ),
-                );
+                ),
+            );
         }
-        let add = t
-            .button(
-                "New folder scan…",
-                cx.listener(|s, _, window, cx| {
-                    if let Some(paths) = rfd::FileDialog::new()
-                        .pick_folders()
-                        .filter(|v| !v.is_empty())
-                    {
-                        let id = format!("custom-{}", Local::now().timestamp_millis());
-                        let mut job = Job::custom(id, paths);
-                        job.name = job.paths[0]
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned();
-                        s.open_schedule_editor(job, true, window, cx);
-                    }
-                }),
-            )
-            .in_window();
-        let help = "Schedules run while ClamAV is open, including in the tray. Missed runs catch up once when idle.";
+        let add = t.button(
+            "New folder scan…",
+            cx.listener(|s, _, window, cx| {
+                if let Some(paths) = rfd::FileDialog::new()
+                    .pick_folders()
+                    .filter(|v| !v.is_empty())
+                {
+                    let id = format!("custom-{}", Local::now().timestamp_millis());
+                    let mut job = Job::custom(id, paths);
+                    job.name = job.paths[0]
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    s.open_schedule_editor(job, true, window, cx);
+                }
+            }),
+        );
+        let help = "Schedules run while Harbor is open, including in the tray. Missed runs catch up once when idle.";
         body = body.child(t.detail().child(help)).child(
             row()
                 .flex_wrap()
                 .gap_2()
                 .child(add.kind(Kind::Primary))
                 .child(action(t, cx, "Reload", |s| s.reload_schedules()))
-                .child(action(t, cx, "View activity", |s| s.page = "Activity")),
+                .child(action(t, cx, "Scan history", |s| s.page = "Activity")),
         );
         for j in &c.scans {
+            if ui.setup() && matches!(j.id.as_str(), "javascript" | "python") {
+                continue;
+            }
+
             let r = &store.state.records[&j.id];
             let next = r
                 .due
@@ -214,13 +213,12 @@ impl Desktop {
                             .child(heading(17.).child(j.title().to_string()))
                             .child(t.detail().child(format!("{} · {next}", frequency(j)))),
                     )
-                    .child(edit(
-                        t,
-                        cx,
-                        j,
-                        if j.enabled { "Disable" } else { "Enable" },
-                        |j| j.enabled = !j.enabled,
-                    )),
+                    .child(
+                        edit(t, cx, j, format!("Schedule {}", j.title()), |j| {
+                            j.enabled = !j.enabled
+                        })
+                        .kind(Kind::Switch(j.enabled)),
+                    ),
             );
             if let Some(at) = r.attempt {
                 panel = panel.child(t.detail().child(format!("{} · {}", stamp(at), r.outcome)))
@@ -230,19 +228,17 @@ impl Desktop {
                     .flex_wrap()
                     .gap_2()
                     .child(action(t, cx, "Run now", move |s| s.run_job(&run, false)))
-                    .child(
-                        t.button(
-                            "Edit…",
-                            cx.listener(move |s, _, window, cx| {
-                                s.open_schedule_editor(job.clone(), false, window, cx);
-                            }),
-                        )
-                        .in_window(),
-                    ),
+                    .child(t.button(
+                        "Edit…",
+                        cx.listener(move |s, _, window, cx| {
+                            s.open_schedule_editor(job.clone(), false, window, cx);
+                        }),
+                    )),
             );
             body = body.child(div().id(SharedString::from(j.id.clone())).child(panel))
         }
-        body.child(root_panel(&c.discovery.roots, t, cx))
+        body.children(setup)
+            .child(root_panel(&c.discovery.roots, t, cx))
             .child(t.detail().child(format!(
                 "Configuration · {}",
                 settings::dirs()
@@ -319,7 +315,12 @@ fn editor(j: &Job, available: &[&'static str], t: Palette, cx: &Context<Desktop>
     let mut content = column()
         .gap_2()
         .pt_2()
-        .child(t.detail().child("Fixed times use the local clock."))
+        .child(heading(15.).child("Timing"))
+        .child(t.detail().child(if j.interval.is_some() {
+            "Adjust the interval or choose a fixed local time."
+        } else {
+            "Click the day, hour or minute to change the local time."
+        }))
         .child(timing);
     match j.preset.as_deref() {
         Some("quick") => {
@@ -329,23 +330,22 @@ fn editor(j: &Job, available: &[&'static str], t: Palette, cx: &Context<Desktop>
             let mut categories = row().gap_2().flex_wrap();
             for &key in available {
                 let on = j.targets.iter().any(|v| v == key);
-                categories = categories.child(
-                    draft_edit(
-                        t,
-                        cx,
-                        format!("{} {key}", if on { "✓" } else { "+" }),
-                        move |j| {
-                            if on {
-                                if j.targets.len() > 1 {
-                                    j.targets.retain(|v| v != key)
+                categories = categories.child(Checkbox::new(key).checked(on).label(key).on_change(
+                    cx.listener(move |s, checked: &bool, _, cx| {
+                        if let Some(editor) = &mut s.schedule_editor {
+                            let targets = &mut editor.draft.targets;
+                            if *checked {
+                                if !targets.iter().any(|k| k == key) {
+                                    targets.push(key.into());
                                 }
-                            } else {
-                                j.targets.push(key.into())
+                            } else if targets.len() > 1 {
+                                targets.retain(|v| v != key);
                             }
-                        },
-                    )
-                    .when(on, |b| b.kind(Kind::Primary)),
-                )
+                            editor.error.clear();
+                            cx.notify();
+                        }
+                    }),
+                ));
             }
             content
                 .child(t.detail().child("Choose at least one package category."))
@@ -507,13 +507,10 @@ impl Desktop {
         }
         let buttons = row()
             .gap_2()
-            .child(
-                t.button(
-                    "Cancel",
-                    cx.listener(|s, _, window, cx| s.close_schedule_editor(window, cx)),
-                )
-                .in_window(),
-            )
+            .child(t.button(
+                "Cancel",
+                cx.listener(|s, _, window, cx| s.close_schedule_editor(window, cx)),
+            ))
             .child(
                 t.button(
                     if new { "Create scan" } else { "Save changes" },
@@ -521,7 +518,6 @@ impl Desktop {
                         s.save_schedule_editor(false, window, cx);
                     }),
                 )
-                .in_window()
                 .kind(Kind::Primary),
             );
         let popup =

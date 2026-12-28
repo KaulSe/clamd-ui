@@ -1,38 +1,6 @@
-use gpui_kit::{
-    component::{Theme as KitTheme, label::Label},
-    prelude::*,
-    *,
-};
-use std::{borrow::Cow, sync::Arc};
-
-// Keep the decoded illustrations alive with the desktop, even when a page
-// leaves the element tree or the window is reopened from the tray.
-pub struct Illustrations {
-    pub shield: Arc<RenderImage>,
-    pub folder: Arc<RenderImage>,
-    pub clock: Arc<RenderImage>,
-    pub lock: Arc<RenderImage>,
-    pub database: Arc<RenderImage>,
-}
-
-impl Illustrations {
-    pub fn new(cx: &App) -> Self {
-        let renderer = cx.svg_renderer();
-        let render = |bytes: &[u8]| {
-            // The source dimensions already cover the largest Retina layout.
-            renderer
-                .render_single_frame(bytes, 0.5)
-                .expect("valid bundled illustration")
-        };
-        Self {
-            shield: render(include_bytes!("shield.svg")),
-            folder: render(include_bytes!("scan-folder.svg")),
-            clock: render(include_bytes!("activity.svg")),
-            lock: render(include_bytes!("lock.svg")),
-            database: render(include_bytes!("database.svg")),
-        }
-    }
-}
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::{component::Theme as KitTheme, prelude::*, *};
+use std::borrow::Cow;
 
 pub struct Icons;
 impl AssetSource for Icons {
@@ -44,13 +12,15 @@ impl AssetSource for Icons {
             "startup" => "M12 2v10 M6 5a9 9 0 1 0 12 0",
             "Protection" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z M8 12l3 3 5-6",
             "Rustinel" => "M2 12h5l3-7 4 14 3-7h5 M4 8a9 9 0 0 1 16 0 M4 16a9 9 0 0 0 16 0",
-            "Overview" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z",
+            "Overview" => "M3 10 12 3 21 10v10H3z M10 20v-6h4v6",
             "down" => "M5 9l7 7 7-7",
             "document" => "M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4",
             "forward" => "M9 5l7 7-7 7",
             "brand" => {
-                "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z M8 13a4 4 0 1 1 8 0 M12 13V9 M10 13l-2-3 M14 13l2-3 M10 16h4"
+                "M12 2 21 5v6q0 7-9 11Q3 18 3 11V5Z M4 11 Q8 7 12 10T20 9 M5 15Q8 12 12 14T19 13"
             }
+            "close" => "M6 6l12 12M18 6 6 18",
+            "check" => "M5 12l5 5 9-10",
             "Scan" => {
                 "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M2 12h20"
             }
@@ -103,8 +73,7 @@ pub struct Palette {
     pub muted: Rgba,
     pub line: Rgba,
     pub accent: Rgba,
-    pub sky: Rgba,
-    pub blue: Rgba,
+    pub emphasis: Rgba,
     pub seafoam: Rgba,
     pub danger: Rgba,
     pub warning: Rgba,
@@ -118,25 +87,31 @@ impl Palette {
         );
         let pair = |day, night| rgb(if dark { night } else { day });
         Self {
-            paper: pair(0xf6faff, 0x142231),
-            surface: pair(0xfcfeff, 0x1d3043),
-            rail: pair(0xdef0fa, 0x101d2b),
-            tint: pair(0xe4f4ff, 0x243e55),
-            selection: pair(0xb6ddff, 0x224f73),
-            ink: pair(0x14283d, 0xeff8ff),
-            muted: pair(0x50677d, 0xb4cbdf),
-            line: pair(0xd3e3ed, 0x344f67),
-            accent: pair(0x0869cc, 0x78cfff),
-            sky: pair(0xe3f7f5, 0x14363f),
-            blue: pair(0x2465a9, 0x90c6ff),
-            seafoam: pair(0x007f79, 0x62e1cd),
-            danger: pair(0xb32538, 0xff929a),
-            warning: pair(0x915000, 0xffc372),
-            success: pair(0x087855, 0x69d7ad),
+            paper: pair(0xf4f7f6, 0x101d20),
+            surface: pair(0xffffff, 0x192a2d),
+            rail: pair(0x102f33, 0x0b191c),
+            tint: pair(0xe0f3ed, 0x1d3e3b),
+            selection: pair(0xc9eee1, 0x245349),
+            ink: pair(0x122e31, 0xeffbf6),
+            muted: pair(0x4c6567, 0xb5ccca),
+            line: pair(0xd8e4e1, 0x304648),
+            accent: pair(0x006e5c, 0x6ee5bf),
+            emphasis: pair(0x005f51, 0x97f2d3),
+            seafoam: pair(0x007664, 0x62e1cd),
+            danger: pair(0xa02634, 0xff9fa9),
+            warning: pair(0x874400, 0xffc372),
+            success: pair(0x006848, 0x69d7ad),
         }
     }
+    pub fn list_button(self, id: impl Into<ElementId>, cx: &App) -> Button {
+        let style = ButtonCustomVariant::new(cx)
+            .foreground(self.ink.into())
+            .hover(self.tint.into())
+            .active(self.selection.into());
+        Button::new(id).custom(style).rounded(px(0.)).w_full()
+    }
     pub fn detail(self) -> Div {
-        div().text_size(px(13.)).text_color(self.muted)
+        div().min_w_0().text_size(px(13.)).text_color(self.muted)
     }
     pub fn rule(self) -> Div {
         div().h(px(1.)).bg(self.line).flex_shrink_0()
@@ -159,7 +134,7 @@ impl Palette {
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .child(div().size(px(6.)).rounded_full().bg(color))
-            .child(Label::new(label).text_color(color))
+            .child(label.into())
     }
     pub fn sync(window: &mut Window, cx: &mut App) {
         let palette = Self::new(window);
@@ -171,17 +146,31 @@ impl Palette {
             colors.button_hover = palette.tint.into();
             colors.button_active = palette.selection.into();
             colors.button_foreground = palette.ink.into();
-            // The workspace paints its own solid background over the blurred window.
-            colors.background = transparent_black();
+            colors.background = palette.paper.into();
+            colors.switch = rgb(if theme.mode.is_dark() {
+                0x779895
+            } else {
+                0x768c8b
+            })
+            .into();
+            colors.switch_thumb = if theme.mode.is_dark() {
+                palette.rail.into()
+            } else {
+                white()
+            };
             colors.foreground = palette.ink.into();
             colors.border = palette.line.into();
             colors.accent = palette.selection.into();
-            colors.accent_foreground = palette.accent.into();
+            colors.accent_foreground = palette.emphasis.into();
             let primary = Hsla::from(palette.accent);
             colors.primary = primary;
             colors.button_primary = primary;
-            colors.button_primary_hover = primary.opacity(0.88);
-            colors.button_primary_active = primary.opacity(0.78);
+            colors.button_primary_hover = palette.emphasis.into();
+            colors.button_primary_active = palette.success.into();
+            colors.button_danger = palette.danger.opacity(0.09).into();
+            colors.button_danger_hover = palette.danger.opacity(0.14).into();
+            colors.button_danger_active = palette.danger.opacity(0.18).into();
+            colors.button_danger_foreground = palette.danger.into();
             let foreground = if theme.mode.is_dark() {
                 palette.rail.into()
             } else {
@@ -194,6 +183,20 @@ impl Palette {
     }
 }
 
+pub fn files(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "file" } else { "files" })
+}
+
+pub fn local_timestamp(time: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(time)
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%b %-d, %Y · %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|_| time.to_owned())
+}
+
 pub fn isolated_count(items: &[clamd_integration::vault::Item]) -> usize {
     items
         .iter()
@@ -202,7 +205,6 @@ pub fn isolated_count(items: &[clamd_integration::vault::Item]) -> usize {
 }
 
 pub fn quarantine_header(
-    lock: Arc<RenderImage>,
     t: Palette,
     items: &[clamd_integration::vault::Item],
     compact: bool,
@@ -226,15 +228,28 @@ pub fn quarantine_header(
         .when(items.is_empty(), |d| {
             d.mt(px(if compact { 16. } else { 58. }))
         })
-        .child(img(lock).size(px(if compact { 128. } else { 176. })))
+        .when(items.is_empty(), |d| {
+            d.child(icon(
+                "Quarantine",
+                if compact { 52. } else { 72. },
+                t.accent,
+            ))
+            .gap_3()
+        })
         .child(
-            heading(if compact { 24. } else { 31. })
-                .font_weight(FontWeight::BOLD)
-                .child(title),
+            heading(if !items.is_empty() {
+                18.
+            } else if compact {
+                22.
+            } else {
+                26.
+            })
+            .font_weight(FontWeight::BOLD)
+            .child(title),
         )
         .child(
             t.detail()
-                .text_size(px(16.))
+                .text_size(px(if items.is_empty() { 15. } else { 13. }))
                 .mb_2()
                 .when(pending > 0, |d| d.text_color(t.warning))
                 .child(message),
@@ -269,7 +284,7 @@ pub fn quarantine_details(t: Palette, item: &clamd_integration::vault::Item) -> 
         .child(
             row()
                 .py_3()
-                .child(icon("document", 34., t.blue))
+                .child(icon("document", 34., t.emphasis))
                 .child(heading(19.).flex_1().min_w_0().child(filename)),
         )
         .child(t.rule())

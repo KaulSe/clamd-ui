@@ -29,7 +29,7 @@ pub fn enabled() -> Result<bool> {
 pub fn set_enabled(enabled: bool) -> Result<()> {
     let path = registration_path();
     let result = if enabled {
-        let executable = env::current_exe().context("Could not locate ClamAV UI")?;
+        let executable = env::current_exe().context("Could not locate Harbor")?;
         register(&path, &entry(&executable)?)
     } else {
         unregister(&path)
@@ -57,10 +57,10 @@ fn unregister(path: &Path) -> Result<()> {
 fn path_text(path: &Path) -> Result<&str> {
     let text = path
         .to_str()
-        .context("The ClamAV UI path must be valid UTF-8 for launch at login")?;
+        .context("The Harbor path must be valid UTF-8 for launch at login")?;
     anyhow::ensure!(
         !text.chars().any(char::is_control),
-        "The ClamAV UI path contains control characters"
+        "The Harbor path contains control characters"
     );
     Ok(text)
 }
@@ -126,7 +126,7 @@ fn entry(executable: &Path) -> Result<String> {
         }
     }
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=ClamAV UI\nExec=\"{quoted}\" --background\nTerminal=false\n"
+        "[Desktop Entry]\nType=Application\nName=Harbor\nExec=\"{quoted}\" --background\nTerminal=false\n"
     ))
 }
 

@@ -28,18 +28,11 @@ fn ring(t: Palette, diameter: f32, fraction: Option<f32>, elapsed: Duration) -> 
             if let Ok(path) = track.build() {
                 window.paint_path(path, t.muted.opacity(0.16));
             }
-            // Overlapping round samples give the sweep rounded ends and a
-            // continuous blue-to-turquoise gradient along its circumference.
             let steps = (sweep * TAU * radius).ceil() as usize;
             for i in 0..steps {
                 let ratio = i as f32 / steps.saturating_sub(1).max(1) as f32;
                 let position = point_at(ratio * sweep);
-                let color = Rgba {
-                    r: 0.06,
-                    g: 0.38 + 0.43 * ratio,
-                    b: 0.98 - 0.11 * ratio,
-                    a: 1.,
-                };
+                let color = t.accent;
                 let half = px(width / 2.);
                 let rect = Bounds::new(position - point(half, half), size(px(width), px(width)));
                 window.paint_quad(fill(rect, color).corner_radii(half));
@@ -57,34 +50,27 @@ fn ring(t: Palette, diameter: f32, fraction: Option<f32>, elapsed: Duration) -> 
             d.child(heading(diameter * 0.25).child(label))
         })
         .when(fraction.is_none(), |d| {
-            d.child(icon("Scan", diameter * 0.34, t.blue))
+            d.child(icon("Scan", diameter * 0.34, t.emphasis))
         })
 }
 
 fn detail_row(
+    t: Palette,
     compact: bool,
     symbol: &'static str,
-    color: u32,
+    color: Rgba,
     label: &'static str,
     value: String,
 ) -> Div {
     row()
         .w_full()
-        .min_h(px(if compact { 41. } else { 51. }))
+        .min_h(px(if compact { 36. } else { 48. }))
         .px_4()
         .py_1()
+        .child(icon(symbol, 19., color))
+        .child(div().text_size(px(14.)).flex_shrink_0().child(label))
         .child(
-            row()
-                .justify_center()
-                .flex_shrink_0()
-                .size(px(30.))
-                .rounded(px(8.))
-                .bg(rgb(color))
-                .child(icon(symbol, 19., rgb(0xffffff))),
-        )
-        .child(div().text_size(px(16.)).flex_shrink_0().child(label))
-        .child(
-            div()
+            t.detail()
                 .flex_1()
                 .min_w_0()
                 .text_right()
@@ -93,40 +79,34 @@ fn detail_row(
         )
 }
 
-fn details(t: Palette, compact: bool, rows: [(&'static str, u32, &'static str, String); 3]) -> Div {
-    let mut list = t.panel().w_full();
-    for (index, (symbol, color, label, value)) in rows.into_iter().enumerate() {
-        if index > 0 {
-            list = list.child(t.rule());
-        }
-        list = list.child(detail_row(compact, symbol, color, label, value));
-    }
-    list
-}
-
-fn dashboard(
-    compact: bool,
-    headline: &'static str,
-    subtitle: String,
-    t: Palette,
-    graphic: impl IntoElement,
-    actions: Option<Div>,
-    list: Div,
-) -> Div {
-    column()
-        .items_center()
-        .gap(px(if compact { 6. } else { 12. }))
-        .child(graphic)
-        .child(
-            heading(if compact { 24. } else { 31. })
-                .font_weight(FontWeight::BOLD)
-                .child(headline),
-        )
-        .child(t.detail().text_center().text_size(px(17.)).child(subtitle))
-        .when_some(actions, |d, actions| {
-            d.child(actions.my(px(if compact { 4. } else { 10. })))
-        })
-        .child(list)
+// All curves share the same endpoints at the left, then fan out around the status mark.
+fn waves(color: Rgba, compact: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let w = f32::from(bounds.size.width);
+            let h = f32::from(bounds.size.height);
+            let at = |x: f32, y: f32| bounds.origin + point(px(x * w), px(y * h));
+            for n in 0..24 {
+                let f = n as f32 / 23.;
+                let mut line = PathBuilder::stroke(px(1.));
+                line.move_to(at(0., 1.02));
+                line.cubic_bezier_to(
+                    at(1., 0.12 + f * 0.88),
+                    at(0.39, 1. - f * 0.07),
+                    at(0.48, -0.38 + f * 1.6),
+                );
+                if let Ok(path) = line.build() {
+                    window.paint_path(path, color.opacity(0.21));
+                }
+            }
+        },
+    )
+    .absolute()
+    .right_0()
+    .top_0()
+    .h_full()
+    .w(relative(if compact { 0.32 } else { 0.48 }))
 }
 
 impl Desktop {
@@ -139,141 +119,328 @@ impl Desktop {
     ) -> Div {
         let last = self.attempts.last();
         let (version, signatures) = self.signature_summary();
-        let current = signatures == "Up to date";
-        let headline = match last {
-            _ if busy => "Scan in progress",
-            Some(a) if !a.findings.is_empty() => "Detections in the last scan",
-            Some(a) if a.status != "Completed" || a.warning_count > 0 => "Review scan coverage",
-            _ if !current => "Check your signatures",
-            Some(_) => "No threats found in the last scan",
-            None => "Ready to scan",
-        };
-        let subtitle = last.map_or_else(
-            || "No scans yet this session".into(),
-            |a| {
-                format!(
-                    "{} · {} files processed · {}",
-                    a.title, a.processed, a.status
-                )
-            },
+        let (service, service_color) = self.rustinel.status(t);
+        let monitoring = !matches!(
+            service,
+            "Not installed" | "Checking…" | "Service not installed"
         );
-        let review = last.is_some_and(|a| {
-            !a.findings.is_empty() || a.status != "Completed" || a.warning_count > 0
-        });
-        let action = (busy || review).then(|| {
-            row().child(
-                Button::new("overview-action")
-                    .primary()
-                    .label(if busy { "View scan" } else { "Review results" })
-                    .rounded(px(22.))
-                    .h(px(36.))
-                    .min_w(px(144.))
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        s.page = if busy { "Scan" } else { "Activity" };
-                        cx.notify()
-                    })),
+        let unread = self.center.unread;
+        let (headline, detail, destination, action, color) = if busy {
+            let status = if self.cancel.load(Ordering::Relaxed) {
+                "Stopping scan…"
+            } else if self.pause_started.is_some() {
+                "Scan paused"
+            } else {
+                "Scan in progress"
+            };
+            (
+                status,
+                last.map_or_else(String::new, |a| {
+                    format!("{} · {} processed", a.title, files(a.processed))
+                }),
+                "Scan",
+                "View scan",
+                t.emphasis,
             )
-        });
-        let diameter = if compact {
-            108.
-        } else if review || busy {
-            138.
-        } else {
-            178.
-        };
-        let graphic = if !current || review || busy {
-            row()
-                .size(px(diameter))
-                .justify_center()
-                .child(icon(
-                    if busy { "Scan" } else { "warning" },
-                    diameter * 0.72,
-                    if busy { t.blue } else { t.warning },
-                ))
-                .into_any_element()
-        } else {
-            img(self.illustrations.shield.clone())
-                .size(px(diameter))
-                .into_any_element()
-        };
-        let mut list = t.panel().w_full();
-        for (symbol, color, label, value, page) in [
+        } else if unread > 0 {
             (
-                "database",
-                0x339d78,
-                "Local engine",
-                version.to_owned(),
-                "Database",
-            ),
+                "Findings to review",
+                format!(
+                    "{unread} unread {}",
+                    if unread == 1 { "finding" } else { "findings" }
+                ),
+                "Notifications",
+                "Review findings",
+                t.warning,
+            )
+        } else if let Some(a) = last
+            .filter(|a| !a.findings.is_empty() || a.status != "Completed" || a.warning_count > 0)
+        {
+            let title = if !a.findings.is_empty() {
+                "Detections in the last scan"
+            } else if a.status == "Canceled" {
+                "Scan canceled"
+            } else {
+                "Review scan coverage"
+            };
             (
-                if current { "verified" } else { "warning" },
-                if current { 0x447fe3 } else { 0xda8927 },
-                "Signatures",
-                signatures.to_owned(),
-                "Database",
-            ),
-            (
+                title,
+                format!("{} · {} processed", a.title, files(a.processed)),
                 "Activity",
-                0x149a9a,
-                "Scans this session",
-                self.attempts.len().to_string(),
-                "Activity",
+                "View results",
+                if a.findings.is_empty() {
+                    t.warning
+                } else {
+                    t.danger
+                },
+            )
+        } else if version == "Checking ClamAV…" {
+            (
+                "Checking scanner…",
+                "Reading local engine information.".into(),
+                "Scan",
+                "Scan options",
+                t.emphasis,
+            )
+        } else if signatures != "Up to date" {
+            let title = if version == "Scanner unavailable" {
+                "Scanner unavailable"
+            } else {
+                "Check signatures"
+            };
+            (
+                title,
+                format!("{version} · {signatures}"),
+                "Database",
+                "Check signatures",
+                t.warning,
+            )
+        } else if matches!(service, "Failed" | "Stopped") {
+            (
+                "Monitoring needs attention",
+                format!("Rustinel service · {service}"),
+                "Rustinel",
+                "View monitoring",
+                service_color,
+            )
+        } else {
+            let detail = last.map_or_else(
+                || "Choose a file or run a quick scan.".into(),
+                |a| format!("{} · {} checked", a.title, files(a.processed)),
+            );
+            (
+                if last.is_some() {
+                    "No detections in last scan"
+                } else {
+                    "Ready to scan"
+                },
+                detail,
+                "Scan",
+                "Scan options",
+                t.emphasis,
+            )
+        };
+        let quick = destination == "Scan" && !busy;
+        let mut actions = row().gap_2().flex_wrap();
+        if quick {
+            actions = actions.child(self.preset_button(cx));
+        }
+        actions = actions.child(
+            Button::new("home-action")
+                .label(action)
+                .h(px(38.))
+                .rounded(px(9.))
+                .px_3()
+                .when(!quick, |b| b.primary())
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    if destination == "Notifications" {
+                        s.center.unread_findings();
+                    }
+                    s.navigate(destination);
+                    cx.notify()
+                })),
+        );
+        if !busy && !quick {
+            actions = actions.child(self.preset_button(cx).outline());
+        }
+        let diameter = if compact { 74. } else { 110. };
+        let mark = if busy {
+            let a = last.expect("a running scan has an attempt");
+            let fraction = a
+                .total
+                .filter(|&n| n > 0)
+                .map(|total| (a.processed as f32 / total as f32).min(1.));
+            ring(
+                t,
+                diameter,
+                fraction,
+                self.pause_started
+                    .unwrap_or_else(Instant::now)
+                    .duration_since(a.start)
+                    .saturating_sub(self.pause_duration),
+            )
+        } else {
+            row().justify_center().child(icon(
+                if quick { "brand" } else { "warning" },
+                diameter,
+                color,
+            ))
+        };
+        let banner = row()
+            .relative()
+            .overflow_hidden()
+            .rounded(px(16.))
+            .bg(if color == t.warning {
+                t.warning.opacity(0.09)
+            } else if color == t.danger {
+                t.danger.opacity(0.09)
+            } else {
+                t.tint
+            })
+            .px(px(if compact { 16. } else { 26. }))
+            .py(px(if compact { 12. } else { 24. }))
+            .child(waves(color, compact))
+            .child(
+                column()
+                    .flex_1()
+                    .gap_1()
+                    .child(
+                        heading(if compact { 22. } else { 28. })
+                            .font_weight(FontWeight::BOLD)
+                            .child(headline),
+                    )
+                    .child(div().text_size(px(14.)).text_color(t.muted).child(detail))
+                    .child(actions.mt_3()),
+            )
+            .child(mark.mr(px(if compact { 2. } else { 18. })));
+        let mut shortcuts = row().gap_2();
+        for (symbol, label) in [
+            ("document", "Scan files"),
+            ("folder", "Scan folder"),
+            ("Activity", "Scan history"),
+            (
+                "Database",
+                if self.updating {
+                    "Updating…"
+                } else if compact {
+                    "Update now"
+                } else {
+                    "Update signatures"
+                },
             ),
         ] {
-            let link = Button::new(label)
-                .ghost()
-                .w_full()
-                .p_0()
-                .h(px(if compact { 41. } else { 51. }))
-                .accessibility_label(format!("{label}, {value}, open {page}"))
-                .when(label == "Signatures", |button| {
-                    button.tooltip(self.database_tooltip())
-                })
-                .on_click(cx.listener(move |s, _, _, cx| {
-                    s.page = page;
+            let update = symbol == "Database";
+            let disabled =
+                (busy && matches!(symbol, "document" | "folder")) || (update && self.updating);
+            shortcuts = shortcuts.child(
+                Button::new(label)
+                    .flex_1()
+                    .min_w_0()
+                    .px_0()
+                    .rounded(px(11.))
+                    .h(px(if compact { 62. } else { 82. }))
+                    .disabled(disabled)
+                    .accessibility_label(if update { "Update signatures" } else { label })
+                    .when(update, |b| b.tooltip("Update ClamAV signatures"))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        match symbol {
+                            "document" => s.choose_scan(false),
+                            "folder" => s.choose_scan(true),
+                            "Database" => s.update_database(cx),
+                            _ => s.navigate("Activity"),
+                        }
+                        cx.notify()
+                    }))
+                    .child(
+                        column()
+                            .items_center()
+                            .gap_2()
+                            .child(icon(symbol, if compact { 20. } else { 24. }, t.emphasis))
+                            .child(heading(if compact { 13. } else { 14. }).child(label)),
+                    ),
+            );
+        }
+        let mut advice = vec![];
+        if version == "Scanner unavailable" {
+            advice.push((
+                "Engine",
+                "Check the scanner path",
+                "Choose the ClamAV executable in Settings.",
+            ));
+        } else if signatures == "Update needed" {
+            advice.push((
+                "Database",
+                "Refresh your signatures",
+                "Your local database is more than two days old.",
+            ));
+        }
+        if matches!(service, "Stopped" | "Failed") {
+            advice.push((
+                "Rustinel",
+                "Review endpoint monitoring",
+                "The Rustinel service isn’t running.",
+            ));
+        }
+        if self.settings.quick.is_empty() {
+            advice.push((
+                "Locations",
+                "Choose Quick Scan folders",
+                "Add the locations you check most often.",
+            ));
+        }
+        let scheduled = self
+            .schedules
+            .store
+            .as_ref()
+            .is_some_and(|s| s.config.scans.iter().any(|j| j.enabled));
+        if self.schedules.error.is_empty() && !scheduled {
+            advice.push((
+                "Scheduled Scans",
+                "Schedule a recurring scan",
+                "Choose when to check your files automatically.",
+            ));
+        } else if scheduled && matches!(login::enabled(), Ok(false)) {
+            advice.push((
+                "General",
+                "Start Harbor at login",
+                "Keep scheduled scans running after you sign in.",
+            ));
+        }
+        let mut body = column()
+            .gap(px(if compact { 7. } else { 12. }))
+            .child(banner)
+            .child(heading(16.).mt_1().child("Quick actions"))
+            .child(shortcuts);
+        if !advice.is_empty() {
+            let mut list = t.panel().overflow_hidden();
+            for (i, (page, title, reason)) in advice.into_iter().enumerate() {
+                list = list
+                    .when(i > 0, |d| d.child(t.rule()))
+                    .child(self.detail_link(t, cx, page, title, reason.into(), None));
+            }
+            body = body
+                .child(heading(16.).mt_1().child("Recommendations"))
+                .child(list);
+        }
+        if scheduled && self.schedules.error.is_empty() {
+            body = body.child(t.panel().overflow_hidden().child(self.detail_link(
+                t,
+                cx,
+                "Scheduled Scans",
+                "Next scan",
+                self.schedules.next_run(),
+                None,
+            )));
+        }
+        let mut summary = row()
+            .flex_wrap()
+            .gap_2()
+            .child(icon("Protection", 18., t.emphasis))
+            .child(heading(13.).text_color(t.ink).child("Protection"))
+            .child(t.detail().child(format!("Signatures · {signatures}")));
+        if monitoring {
+            summary = summary.child(
+                t.detail()
+                    .text_color(service_color)
+                    .child(format!("Rustinel · {service}")),
+            );
+        }
+        body.child(
+            t.list_button("home-protection", cx)
+                .h(px(42.))
+                .px_2()
+                .accessibility_label("View protection")
+                .tooltip(self.database_tooltip())
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.navigate("Protection");
                     cx.notify()
                 }))
                 .child(
-                    detail_row(compact, symbol, color, label, value)
-                        .text_color(t.ink)
+                    summary
+                        .w_full()
+                        .child(div().flex_1())
                         .child(icon("forward", 16., t.muted)),
-                );
-            list = list.child(link).child(t.rule());
-        }
-        let startup = Button::new("login-settings")
-            .ghost()
-            .flex_1()
-            .min_w_0()
-            .p_0()
-            .h(px(if compact { 41. } else { 51. }))
-            .accessibility_label("Start at login settings")
-            .on_click(cx.listener(|s, _, _, cx| {
-                s.page = "Settings";
-                cx.notify()
-            }))
-            .child(
-                detail_row(
-                    compact,
-                    "startup",
-                    0x586cc6,
-                    "Start at login",
-                    String::new(),
-                )
-                .text_color(t.ink),
-            );
-        let startup = row().pr_4().child(startup);
-        let startup = match login::enabled() {
-            Ok(enabled) => startup.child(self.login_switch(enabled, t, cx)),
-            Err(_) => startup.child(t.detail().child("Unavailable")),
-        };
-        dashboard(
-            compact,
-            headline,
-            subtitle,
-            t,
-            graphic,
-            action,
-            list.child(startup),
+                ),
         )
     }
 
@@ -284,27 +451,41 @@ impl Desktop {
             Some(_) => "Signatures are up to date",
             None => "Signature age unknown",
         };
-        let details = details(
-            t,
-            compact,
-            [
-                ("database", 0x339d78, "Local engine", engine.to_owned()),
-                (
-                    "Database",
-                    0x447fe3,
-                    "Database version",
-                    self.database
-                        .revision
-                        .clone()
-                        .unwrap_or_else(|| "Unavailable".into()),
-                ),
-                ("Activity", 0x149a9a, "Published", self.database.timestamp()),
-            ],
-        );
+        let details = t
+            .panel()
+            .child(detail_row(
+                t,
+                compact,
+                "database",
+                t.emphasis,
+                "Local engine",
+                engine.to_owned(),
+            ))
+            .child(t.rule())
+            .child(detail_row(
+                t,
+                compact,
+                "verified",
+                t.emphasis,
+                "Database version",
+                self.database
+                    .revision
+                    .clone()
+                    .unwrap_or_else(|| "Unavailable".into()),
+            ))
+            .child(t.rule())
+            .child(detail_row(
+                t,
+                compact,
+                "Activity",
+                t.emphasis,
+                "Published",
+                self.database.timestamp(),
+            ));
         let actions = row().child(
             Button::new("update-database")
                 .primary()
-                .rounded(px(20.))
+                .rounded(px(9.))
                 .min_w(px(144.))
                 .h(px(40.))
                 .loading(self.updating)
@@ -315,7 +496,7 @@ impl Desktop {
                 })
                 .on_click(cx.listener(|s, _, _, cx| s.update_database(cx))),
         );
-        let diameter = if compact { 125. } else { 192. };
+
         let subtitle = match self.database.age_hours() {
             Some(0) => "Published less than an hour ago".into(),
             Some(1) => "Published an hour ago".into(),
@@ -324,15 +505,21 @@ impl Desktop {
         };
         column()
             .gap_3()
-            .child(dashboard(
-                compact,
-                headline,
-                subtitle,
-                t,
-                img(self.illustrations.database.clone()).size(px(diameter)),
-                Some(actions),
-                details,
-            ))
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_3()
+                    .py_2()
+                    .child(
+                        column()
+                            .flex_1()
+                            .gap_1()
+                            .child(heading(19.).child(headline))
+                            .child(t.detail().child(subtitle)),
+                    )
+                    .child(actions),
+            )
+            .child(details)
             .child(self.service_panel(t, cx))
     }
 
@@ -376,7 +563,7 @@ impl Desktop {
             .child(
                 Button::new("toggle-pause")
                     .primary()
-                    .rounded(px(22.))
+                    .rounded(px(9.))
                     .h(px(40.))
                     .w(px(124.))
                     .label(if paused { "Resume" } else { "Pause" })
@@ -393,7 +580,7 @@ impl Desktop {
             )
             .child(
                 Button::new("stop-scan")
-                    .rounded(px(22.))
+                    .rounded(px(9.))
                     .h(px(40.))
                     .w(px(124.))
                     .label("Stop")
@@ -405,12 +592,12 @@ impl Desktop {
             );
         let folder = std::path::Path::new(&a.location)
             .parent()
+            .filter(|path| !path.as_os_str().is_empty())
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "Waiting for first file…".into());
         let count = a.findings.len();
-        let disclosure = Button::new("live-findings")
-            .ghost()
-            .w_full()
+        let disclosure = t
+            .list_button("live-findings", cx)
             .px_0()
             .h(px(if compact { 41. } else { 51. }))
             .aria_expanded(self.findings_open)
@@ -421,9 +608,10 @@ impl Desktop {
             }))
             .child(
                 detail_row(
+                    t,
                     compact,
                     "warning",
-                    0xe84e59,
+                    if count > 0 { t.danger } else { t.muted },
                     "Threats found",
                     count.to_string(),
                 )
@@ -442,9 +630,10 @@ impl Desktop {
             .panel()
             .w_full()
             .child(detail_row(
+                t,
                 compact,
                 "folder",
-                0x30ac69,
+                t.emphasis,
                 "Files scanned",
                 a.processed.to_string(),
             ))
@@ -464,20 +653,30 @@ impl Desktop {
             })
             .child(t.rule())
             .child(detail_row(
+                t,
                 compact,
                 "folder",
-                0x447fe3,
+                t.emphasis,
                 "Current folder",
                 folder,
             ));
-        dashboard(
-            compact,
-            headline,
-            subtitle,
-            t,
-            ring(t, if compact { 132. } else { 204. }, fraction, elapsed),
-            Some(actions),
-            list,
-        )
+        column()
+            .gap_4()
+            .items_center()
+            .child(ring(
+                t,
+                if compact { 112. } else { 178. },
+                fraction,
+                elapsed,
+            ))
+            .child(
+                column()
+                    .gap_1()
+                    .items_center()
+                    .child(heading(if compact { 22. } else { 26. }).child(headline))
+                    .child(t.detail().text_center().child(subtitle)),
+            )
+            .child(actions)
+            .child(list)
     }
 }

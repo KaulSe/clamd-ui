@@ -2,6 +2,7 @@ use super::*;
 use clamd_integration::notifications::{
     Batch, Filter, History, LEVELS, PAGE, Record, SOURCES, STATES,
 };
+use gpui_kit::component::checkbox::Checkbox;
 use std::collections::{BTreeMap, HashMap};
 type Location = (usize, usize);
 
@@ -13,6 +14,7 @@ pub(super) struct Center {
     pub pending: Vec<Location>,
     live: HashMap<Location, i64>,
     filter: Filter,
+    filters_open: bool,
     page: usize,
     count: usize,
     rows: Vec<Record>,
@@ -23,6 +25,14 @@ pub(super) struct Center {
     next: Option<Instant>,
 }
 impl Center {
+    pub(super) fn summary(&self) -> String {
+        if self.error.is_empty() {
+            format!("{} unread", self.unread)
+        } else {
+            "Check history".into()
+        }
+    }
+
     pub fn new() -> Self {
         let mut c = Self::default();
         match History::open() {
@@ -38,8 +48,27 @@ impl Center {
         self.next = None;
         self.feed_error.clear();
     }
+    pub(super) fn unread_findings(&mut self) {
+        self.apply_filter(Filter {
+            state: Some(0),
+            ..Default::default()
+        });
+    }
+
+    pub(super) fn rustinel_history(&mut self) {
+        self.apply_filter(Filter {
+            source: Some(1),
+            ..Default::default()
+        });
+    }
+
     pub fn reset(&mut self) {
-        self.filter = Filter::default();
+        self.apply_filter(Filter::default())
+    }
+
+    fn apply_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.filters_open = false;
         self.page = 0;
         self.selected.clear();
         self.refresh();
@@ -57,6 +86,8 @@ impl Center {
         })();
         if let Err(e) = result {
             self.error = format!("History unavailable · {e}");
+        } else if self.error.starts_with("History unavailable") {
+            self.error.clear();
         }
     }
     fn change(&mut self, ids: &[i64], state: usize) {
@@ -64,6 +95,9 @@ impl Center {
             if let Err(e) = db.update(ids, state) {
                 self.error = format!("Could not save status · {e}");
                 return;
+            }
+            if self.error.starts_with("Could not save status") {
+                self.error.clear();
             }
             for id in ids {
                 self.selected.remove(id);
@@ -259,124 +293,179 @@ impl Desktop {
                 body = body.child(t.detail().text_color(t.danger).child(message.clone()));
             }
         }
-        let mut panel = t.panel().p_4().gap_2().child(
-            row()
-                .flex_wrap()
-                .child(heading(18.).child(format!("{} unread", c.unread)))
-                .child(
-                    t.detail()
-                        .child(format!("{} matching · Highest severity first", c.count)),
-                )
-                .child(div().flex_1())
-                .child(
-                    Button::new("reset")
-                        .ghost()
-                        .label("Reset filters")
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.center.reset();
-                            cx.notify()
-                        })),
-                ),
-        );
-        for (index, (name, labels, active)) in [
-            ("Source", &SOURCES[..], c.filter.source),
-            ("Severity", &LEVELS[..], c.filter.level),
-            ("Status", &STATES[..], c.filter.state),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut line = row()
-                .gap_1()
-                .flex_wrap()
-                .child(t.detail().w(px(62.)).child(name));
-            for (pos, label) in std::iter::once("All")
-                .chain(labels.iter().copied())
-                .enumerate()
+        if c.db.is_none() {
+            return body.child(row().child(t.button(
+                "Retry history",
+                cx.listener(|s, _, _, cx| {
+                    let mut center = Center::new();
+                    center.pending = std::mem::take(&mut s.center.pending);
+                    s.center = center;
+                    cx.notify()
+                }),
+            )));
+        }
+        let mut filters = Vec::new();
+        if let Some(i) = c.filter.source {
+            filters.push(SOURCES[i])
+        }
+        if let Some(i) = c.filter.level {
+            filters.push(LEVELS[i])
+        }
+        if let Some(i) = c.filter.state {
+            filters.push(STATES[i])
+        }
+        let filtered = !filters.is_empty();
+        let mut header = row()
+            .flex_wrap()
+            .gap_2()
+            .child(heading(17.).child(c.summary()))
+            .child(t.detail().child(format!(
+                "{} {}",
+                c.count,
+                if filtered { "matching" } else { "total" }
+            )))
+            .child(div().flex_1())
+            .child(
+                Button::new("filters")
+                    .label(if c.filters_open {
+                        "Hide filters"
+                    } else {
+                        "Filters"
+                    })
+                    .aria_expanded(c.filters_open)
+                    .rounded(px(9.))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.center.filters_open = !s.center.filters_open;
+                        cx.notify()
+                    })),
+            );
+        if filtered {
+            header = header.child(
+                Button::new("reset")
+                    .ghost()
+                    .label("Reset filters")
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.center.reset();
+                        cx.notify()
+                    })),
+            );
+        }
+        let mut panel = t.panel().p_3().gap_2().child(header);
+        if filtered && !c.filters_open {
+            panel = panel.child(t.detail().text_color(t.emphasis).child(filters.join(" · ")));
+        }
+        if c.filters_open {
+            panel = panel.child(t.rule());
+            for (index, (name, labels, active)) in [
+                ("Source", &SOURCES[..], c.filter.source),
+                ("Severity", &LEVELS[..], c.filter.level),
+                ("Status", &STATES[..], c.filter.state),
+            ]
+            .into_iter()
+            .enumerate()
             {
-                let value = pos.checked_sub(1);
-                let on = active == value;
-                line = line.child(
-                    Button::new(("filter", index * 10 + pos))
-                        .ghost()
-                        .small()
-                        .rounded(px(9.))
-                        .px_2()
-                        .aria_selected(on)
-                        .label(label)
-                        .when(on, |b| b.bg(t.selection).text_color(t.accent))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            let c = &mut s.center;
-                            match index {
-                                0 => c.filter.source = value,
-                                1 => c.filter.level = value,
-                                _ => c.filter.state = value,
-                            }
-                            c.page = 0;
-                            c.selected.clear();
-                            c.refresh();
-                            cx.notify();
-                        })),
+                let mut line = row().gap_1().flex_1().min_w_0().flex_wrap();
+                for (pos, label) in std::iter::once("All")
+                    .chain(labels.iter().copied())
+                    .enumerate()
+                {
+                    let value = pos.checked_sub(1);
+                    let on = active == value;
+                    line = line.child(
+                        Button::new(("filter", index * 10 + pos))
+                            .ghost()
+                            .small()
+                            .rounded(px(9.))
+                            .px_2()
+                            .aria_selected(on)
+                            .label(label)
+                            .accessibility_label(format!("{name}, {label}"))
+                            .when(on, |b| b.bg(t.selection).text_color(t.emphasis))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                let c = &mut s.center;
+                                match index {
+                                    0 => c.filter.source = value,
+                                    1 => c.filter.level = value,
+                                    _ => c.filter.state = value,
+                                }
+                                c.page = 0;
+                                c.selected.clear();
+                                c.refresh();
+                                cx.notify();
+                            })),
+                    );
+                }
+                panel = panel.child(
+                    row()
+                        .items_start()
+                        .gap_1()
+                        .child(t.detail().pt(px(3.)).w(px(60.)).child(name))
+                        .child(line),
                 );
             }
-            panel = panel.child(line);
         }
         body = body.child(panel);
         if c.rows.is_empty() {
+            if !c.error.is_empty() {
+                return body;
+            }
+            let (title, help) = if filtered {
+                (
+                    "No matching findings",
+                    "Change or reset the filters to see other findings.",
+                )
+            } else {
+                (
+                    "No findings yet",
+                    "File detections and monitoring alerts stay here after you quit Harbor.",
+                )
+            };
             return body.child(
-                t.panel()
-                    .p_4()
+                column()
+                    .items_center()
+                    .text_center()
+                    .mt_8()
                     .gap_2()
-                    .child(heading(16.).child("No matching findings"))
-                    .child(t.detail().child(
-                        "New ClamAV detections and accessible Rustinel alerts appear here.",
-                    )),
+                    .child(icon("Notifications", 44., t.emphasis))
+                    .child(heading(21.).child(title))
+                    .child(t.detail().max_w(px(370.)).child(help)),
             );
         }
         let selected = c.selected.len();
         let eligible = c.selected.values().filter(|r| r.eligible()).count();
-        let mut actions = row().flex_wrap().gap_2().child(
-            t.button(
-                "Select all",
-                cx.listener(|s, _, _, cx| {
-                    let c = &mut s.center;
-                    if let Some(db) = &c.db {
-                        match db.all(&c.filter) {
-                            Ok(rows) => c.selected = rows.into_iter().map(|r| (r.id, r)).collect(),
-                            Err(e) => {
-                                c.selected.clear();
-                                c.error = e.to_string();
-                            }
+        let mut actions = row().flex_wrap().gap_2().child(t.button(
+            format!("Select all ({})", c.count),
+            cx.listener(|s, _, _, cx| {
+                let c = &mut s.center;
+                if let Some(db) = &c.db {
+                    match db.all(&c.filter) {
+                        Ok(rows) => c.selected = rows.into_iter().map(|r| (r.id, r)).collect(),
+                        Err(e) => {
+                            c.selected.clear();
+                            c.error = e.to_string();
                         }
                     }
+                }
+                cx.notify()
+            }),
+        ));
+        if selected > 0 {
+            actions = actions.child(t.button(
+                format!("Clear ({selected})"),
+                cx.listener(|s, _, _, cx| {
+                    s.center.selected.clear();
                     cx.notify()
                 }),
-            )
-            .in_window(),
-        );
-        if selected > 0 {
-            actions = actions.child(
-                t.button(
-                    format!("Clear ({selected})"),
+            ));
+            if !c.busy && c.selected.values().any(|r| r.state == 0) {
+                actions = actions.child(t.button(
+                    "Mark reviewed",
                     cx.listener(|s, _, _, cx| {
-                        s.center.selected.clear();
+                        let ids: Vec<_> = s.center.selected.keys().copied().collect();
+                        s.center.change(&ids, 1);
                         cx.notify()
                     }),
-                )
-                .in_window(),
-            );
-            if !c.busy && c.selected.values().any(|r| r.state == 0) {
-                actions = actions.child(
-                    t.button(
-                        "Mark reviewed",
-                        cx.listener(|s, _, _, cx| {
-                            let ids: Vec<_> = s.center.selected.keys().copied().collect();
-                            s.center.change(&ids, 1);
-                            cx.notify()
-                        }),
-                    )
-                    .in_window(),
-                );
+                ));
             }
             if !c.busy && eligible > 0 {
                 actions = actions.child(
@@ -384,56 +473,72 @@ impl Desktop {
                         format!("Quarantine ({eligible})"),
                         cx.listener(|s, _, _, cx| s.isolate_selected(cx)),
                     )
-                    .kind(Kind::Primary)
-                    .in_window(),
+                    .kind(Kind::Primary),
                 );
             }
         }
         let pages = c.count.div_ceil(PAGE);
-        actions = actions
-            .child(div().flex_1())
-            .child(t.detail().child(format!("{} / {pages}", c.page + 1)));
+        actions = actions.child(div().flex_1());
+        if pages > 1 {
+            actions = actions.child(t.detail().child(format!("Page {} of {pages}", c.page + 1)));
+        }
         for (label, page) in [
             ("Previous", c.page.saturating_sub(1)),
             ("Next", (c.page + 1).min(pages - 1)),
         ] {
             if page != c.page {
-                actions = actions.child(
-                    t.button(
-                        label,
-                        cx.listener(move |s, _, _, cx| {
-                            s.center.page = page;
-                            s.center.refresh();
-                            cx.notify()
-                        }),
-                    )
-                    .in_window(),
-                );
+                actions = actions.child(t.button(
+                    label,
+                    cx.listener(move |s, _, _, cx| {
+                        s.center.page = page;
+                        s.center.refresh();
+                        cx.notify()
+                    }),
+                ));
             }
         }
-        let mut list = t.panel().p_3().gap_2().child(actions);
+        let mut list =
+            t.panel()
+                .overflow_hidden()
+                .child(
+                    column()
+                        .p_3()
+                        .gap_2()
+                        .child(actions)
+                        .child(t.detail().child(if selected == 0 {
+                            "Highest severity first"
+                        } else if eligible == 0 {
+                            "Only verified ClamAV files can be quarantined."
+                        } else {
+                            "Selected files will be verified again before quarantine."
+                        })),
+                );
         for r in &c.rows {
             let id = r.id;
             let on = c.selected.contains_key(&id);
             let severity = match r.level {
-                5 => t.danger,
-                4 => t.warning,
+                4 | 5 => t.danger,
+                3 => t.warning,
                 _ => t.muted,
             };
-            let time = chrono::DateTime::parse_from_rfc3339(&r.time)
-                .map(|d| {
-                    d.with_timezone(&chrono::Local)
-                        .format("%b %d, %Y · %H:%M:%S")
-                        .to_string()
-                })
-                .unwrap_or_else(|_| r.time.clone());
-            let item = row()
-                .id(("notification", id as usize))
-                .rounded(px(10.))
-                .p_2()
+            let time = local_timestamp(&r.time);
+            let item = Checkbox::new(("notification", id as usize))
+                .checked(on)
+                .w_full()
+                .accessibility_label(format!(
+                    "{}, {}, {}, {}, {}",
+                    SOURCES[r.source],
+                    LEVELS[r.level],
+                    r.title,
+                    r.subject.display(),
+                    STATES[r.state]
+                ))
+                .rounded(px(0.))
+                .px_3()
+                .py_2()
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.selection))
-                .hover(|d| d.bg(t.tint))
+                .when(!on, |c| c.hover(|d| d.bg(t.tint)))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     let c = &mut s.center;
                     if c.selected.remove(&id).is_none()
@@ -443,21 +548,6 @@ impl Desktop {
                     }
                     cx.notify()
                 }))
-                .child(
-                    div()
-                        .size(px(18.))
-                        .rounded(px(5.))
-                        .border_1()
-                        .border_color(if on { t.accent } else { t.muted })
-                        .when(on, |d| {
-                            d.bg(t.accent)
-                                .text_color(rgb(0xffffff))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child("✓")
-                        }),
-                )
                 .child(
                     column()
                         .flex_1()
@@ -472,7 +562,7 @@ impl Desktop {
                                 .child(div().flex_1())
                                 .child(
                                     heading(12.)
-                                        .text_color(if r.state == 0 { t.accent } else { t.muted })
+                                        .text_color(if r.state == 0 { t.emphasis } else { t.muted })
                                         .child(STATES[r.state]),
                                 ),
                         )

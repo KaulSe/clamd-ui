@@ -1,4 +1,4 @@
-# ClamAV UI
+# Harbor
 
 [![Rust](https://img.shields.io/badge/Rust-CE422B?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GPUI Kit](https://img.shields.io/badge/UI-GPUI%20Kit-246145?style=flat-square)](https://gpui-kit.com/)
@@ -11,14 +11,16 @@
 > [!NOTE]
 > **Vibe coded by AI.**
 
-ClamAV UI is a native macOS and Linux app for running local ClamAV scans and reviewing what they find. Drop a file or folder to scan it, run a preset scan, or start a Quick Scan from the menu bar or system tray.
+Harbor brings ClamAV file scans and optional Rustinel monitoring into one native macOS and Linux app. Start a Quick Scan from Home, drop files into Scan, or schedule regular checks. Review detections from both tools in Findings.
+
+**ClamAV works on its own.** You can use manual and scheduled scans, update signatures and manage quarantine without installing Rustinel. The executable, Homebrew cask, release filenames and existing data locations keep their original names.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img src="docs/screenshots/overview-light.png" width="940" alt="Overview on macOS. Scan readiness, signature status and start at login.">
+  <img src="docs/screenshots/overview-light.png" width="940" alt="Harbor Home with Quick Scan, scheduling, scan history and signature status.">
 </picture>
 
-[More macOS screenshots](#screenshots) · [Linux previews](#linux-previews)
+[See Harbor in light and dark mode](#screenshots)
 
 ## Get started
 
@@ -41,44 +43,44 @@ For a fresh ClamAV installation, copy `freshclam.conf.sample` to `freshclam.conf
 
 ## Menu bar and system tray
 
-The ClamAV icon offers **Open ClamAV**, **Quick Scan**, and **Quit ClamAV UI**. You can also quit from **Settings → Desktop session**, with **⌘Q** on macOS, or with **Ctrl+Q** on Linux. Closing the window keeps the session and active scans running while the icon is available. Opening ClamAV UI again brings the existing session forward.
+The tray menu offers **Open Harbor**, **Findings**, **Quick Scan** and **Quit Harbor**. You can also quit from **Settings → General**, with **⌘Q** on macOS, or with **Ctrl+Q** on Linux. Closing the window keeps the session and active scans running while the icon is available. Opening Harbor again brings the existing session forward.
 
-On Overview, hover over **Signatures** to see the publication date. Click **Local engine** or **Signatures** to open **Database**, where you can check versions and run **Update now**.
+Home offers quick actions to scan files or folders, review scan history and update signatures. Recommendations open the relevant settings or schedules. Select **Protection → Signatures** to see the publication date and compare versions.
 
-Turn on **Start at login** in Overview or Settings to start ClamAV in the background when you next sign in. The option starts off and applies to your user account. If you move the app, turn the option off and back on from the new location to update the registered path.
+Turn on **Start at login** on Home or in **Settings → General** to start Harbor in the background when you next sign in. The option starts off and applies to your user account. If you move the app, turn the option off and back on from the new location to update the registered path.
 
-On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, ClamAV opens its window at login and exits when you close the last window.
+On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, Harbor opens its window at login and exits when you close the last window.
 
 ## Scan engine and signatures
 
-**Settings → Scan engine** shows the local configuration reported by `clamconf`. The app uses the discovered Unix socket on first setup. It sends a bounded number of requests through one `clamd` session per scan. If the daemon cannot open files you can read, choose **Pass file descriptors**. Only use this with a trusted socket because the receiving process gains read access to those files.
+**Settings → Scanner** shows the local configuration reported by `clamconf`. The app uses the discovered Unix socket on first setup. It sends a bounded number of requests through one `clamd` session per scan. If the daemon cannot open files you can read, choose **Pass file descriptors**. Only use this with a trusted socket because the receiving process gains read access to those files.
 
 Choose **Always use clamscan** to run standalone. This mode also runs when the daemon is unavailable at startup of a scan. The app builds a private temporary file list before launching one scanner process. Standalone controls in `settings.yaml` cover archive scanning, potentially unwanted applications, encrypted files, multiple matches, official databases and scan limits. Daemon settings remain under the control of `clamd.conf`.
 
-**Activity** reports exceeded limits as coverage warnings. Standalone scans request limit alerts automatically. If the app cannot verify that `AlertExceedsMax` is enabled for your daemon, it warns that some content may go unchecked. Enable `AlertExceedsMax yes` in the daemon configuration and restart the service to get explicit alerts.
+**Findings → Scan history** reports exceeded limits as coverage warnings. Standalone scans request limit alerts automatically. If the app cannot verify that `AlertExceedsMax` is enabled for your daemon, it warns that some content may go unchecked. Enable `AlertExceedsMax yes` in the daemon configuration and restart the service to get explicit alerts.
 
-**Database** compares the active daemon revision with the version reported by `clamscan --version`. Check the database directories if you use multiple ClamAV installations. **Inspect signatures** runs `sigtool --info` on local signature archives. The app checks for a running FreshClam process before starting an update. After a successful update it defers to `NotifyClamd` when configured, or requests a reload for a matching daemon if revisions differ. **Reload daemon** requests a signature reload. Refresh to confirm the new revision.
+**Protection → Signatures** compares the active daemon revision with the version reported by `clamscan --version`. Check the database directories if you use multiple ClamAV installations. **Inspect signatures** runs `sigtool --info` on local signature archives. The app checks for a running FreshClam process before starting an update. After a successful update it defers to `NotifyClamd` when configured, or requests a reload for a matching daemon if revisions differ. **Reload daemon** requests a signature reload. Refresh to confirm the new revision.
 
 On Linux, **Protection** includes on-access scanning. It shows ClamOnAcc settings and offers start and stop controls for supported systemd units. These actions require system authorization and leave boot preferences unchanged. ClamOnAcc needs fanotify and a running daemon. Review copied folder directives and exclude the daemon account before applying them in `clamd.conf`. The app leaves ClamAV configuration files unchanged.
 
 ## Protection and Rustinel
 
-**Protection** shows the local ClamAV engine and signature age alongside the status of an optional [Rustinel managed service](https://docs.rustinel.io/operations/). Select **Open Rustinel** or **Rustinel** in the sidebar to review alerts and control the service. ClamAV works without Rustinel. Closing the GUI leaves both services alone.
+**Protection** shows file scanning and endpoint monitoring together. Open **Endpoint monitoring** to set up an optional [Rustinel managed service](https://docs.rustinel.io/operations/), review recent alerts or manage a supported installation. Closing Harbor leaves both services alone.
 
 Install Rustinel separately. The GUI checks the standard managed paths on macOS and Linux. It does not install Rustinel, add rules or change settings when you open the page. On macOS, grant [Full Disk Access](https://docs.rustinel.io/macos-permissions/) to the signed Rustinel app. A running service by itself cannot confirm sensor health.
 
 ### Optional administrator controls
 
-Service status and readable alerts work without a helper. For service changes, diagnostics, alert permission setup and response settings, install the matching **ClamAV UI helper** once from a trusted build. The GUI requests OS authorization for each operation. The helper exits after the request and needs no setuid bit.
+Service status and readable alerts work without a helper. For service changes, diagnostics, alert permission setup and response settings, install the matching **Rustinel Controls helper** once from a trusted build. The GUI requests OS authorization for each operation. The helper exits after the request and needs no setuid bit.
 
 - **macOS** — The disk image includes a separate `Rustinel Controls.pkg` for `/Library/PrivilegedHelperTools/clamd-ui-rustinel`. Local builds use ad hoc signing by default and the installer is unsigned unless signed separately.
 - **Linux** — Install polkit with a desktop authentication agent. From the extracted archive, an administrator can run `sudo install -D -o root -g root -m 0755 libexec/clamd-ui-rustinel /usr/local/libexec/clamd-ui-rustinel`. Use a root-controlled installation directory.
 
-In **Settings → Rustinel locations**, choose an installation folder with `rustinel` or `bin/rustinel`, a config file, or an alert directory. With automatic selection, the app checks the standard managed installation, then `~/rustinel` and absolute directories on its process PATH. Portable installations default to `config.toml` and `logs` in the installation folder. A readable config can specify `[alerts].directory` and `[alerts].filename`. Relative alert paths are resolved beside the config file. Choose an explicit alert directory if the agent uses a different working directory. Custom installations supply alerts through the GUI and are managed separately from the app. Each new alert location starts at the end of its existing history.
+In **Settings → Monitoring**, choose an installation folder with `rustinel` or `bin/rustinel`, a config file, or an alert directory. With automatic selection, the app checks the standard managed installation, then `~/rustinel` and absolute directories on its process PATH. Portable installations default to `config.toml` and `logs` in the installation folder. A readable config can specify `[alerts].directory` and `[alerts].filename`. Relative alert paths are resolved beside the config file. Choose an explicit alert directory if the agent uses a different working directory. Custom installations supply alerts through the GUI and are managed separately from the app. Each new alert location starts at the end of its existing history.
 
-ClamAV scanner, socket and FreshClam paths are configurable under **Settings → Engine and signatures**. Use **Detect** to restore a detected value. You can also specify absolute paths directly in the app’s `settings.yaml` using `scanner`, `socket`, and `updater`. Rustinel’s optional path keys live under `rustinel` as `installation`, `config`, and `logs`.
+ClamAV scanner, socket and FreshClam paths are configurable under **Settings → Scanner**. Use **Detect** to restore a detected value. You can also specify absolute paths directly in the app’s `settings.yaml` using `scanner`, `socket`, and `updater`. Rustinel’s optional path keys live under `rustinel` as `installation`, `config`, and `logs`.
 
-On macOS, **Repair ownership…** appears if the managed app has a valid Rustinel signature and files owned by a non-root account. Install the current helper, run the repair from the Rustinel page and approve it in macOS. Check Full Disk Access before starting the service.
+On macOS, **Repair ownership…** appears if the managed app has a valid Rustinel signature and files owned by a non-root account. Install the current helper, run the repair from **Protection → Endpoint monitoring** and approve it in macOS. Check Full Disk Access before starting the service.
 
 Select **Check health** for a point-in-time Rustinel diagnostic result and telemetry freshness. **Stop** interrupts system-wide monitoring. **Restart** pauses it briefly. Neither changes boot preferences.
 
@@ -90,14 +92,14 @@ See [platform checks, recovery and access revocation](docs/rustinel.md) before d
 
 ## Scheduled scans
 
-Open **Scheduled Scans** to manage Quick Scan, JavaScript and Python packages, and custom folder scans. On a fresh installation, choose which package scans to enable or click **Skip**. The first interval starts when you enable a schedule. Package presets start unchecked and suggest six hours. **New folder scan** opens a dialog to create a disabled schedule with a 24-hour interval.
+Open **Schedules** to manage Quick Scan, package checks and custom folder scans. Quick Scan starts disabled and uses the folders in **Settings → Locations**. Turn it on at the suggested time or use **Edit…** to change when it runs. **New folder scan…** creates a disabled schedule with a 24-hour interval.
 
-Quick Scan starts disabled and uses the folders in **Settings**.
+Package checks are optional. Choose JavaScript or Python under **Set up package scans** and select **Save preferences**, or select **Skip** to leave both off. The first six-hour interval starts when you enable a preset.
 
 1. Review **Development folders**. The app suggests existing folders named `Projects`, `Developer` and `Code` in your home directory. Add or remove folders to change the search area for both presets.
 2. Click **Edit…** to select package categories or adjust timing. Use the plus and minus buttons to adjust an interval or switch to a fixed local time. Click the day, hour and minute to cycle through values. Click **Save changes** to apply your edits or **Cancel** to discard them.
 3. **Run now** works even when disabled and leaves the next scheduled time unchanged.
-4. Choose **Enable** for automatic scans. Results appear in **Activity** for the current session. Each schedule also retains its last outcome across restarts.
+4. Turn on the schedule’s switch for automatic scans. Results appear in **Findings → Scan history** for the current session. Each schedule also retains its last outcome across restarts.
 
 Schedules run while the app is open, including in the tray. Enable **Start at login** in Settings to start in the background. After sleep or a restart, each overdue schedule runs once when the scanner is free, oldest first. A canceled or failed attempt waits for the next scheduled time. You can retry manually.
 
@@ -114,7 +116,7 @@ ClamAV checks files after download or installation. An install script may alread
 
 ### Edit schedules and package locations in YAML
 
-The Scheduled Scans page shows the location of `scans.yaml`, beside `settings.yaml`. The app creates that file with editable JavaScript and Python discovery rules.
+The **Schedules** page shows the location of `scans.yaml`, beside `settings.yaml`. The app creates that file with editable JavaScript and Python discovery rules.
 
 To add another package manager, add a preset under `discovery.presets` and reference it in a scan under `scans`. For example, merge these entries into the generated file to scan Cargo's downloaded sources and Git checkouts.
 
@@ -150,141 +152,86 @@ scans:
 - Set an interval such as `30m`, `6h` or `1d`, up to 366 days. For a fixed schedule, use quoted local `time` and optionally `weekday` from 0 for Monday through 6 for Sunday.
 - External edits load when idle or when opening the page. If a file is invalid or a save conflicts, correct it and click **Reload**. Saving from the UI rewrites YAML formatting and comments. Run history is stored separately in `schedule-state.yaml`.
 
-## Notifications
+## Findings and notifications
 
-Open **Notifications** in the sidebar or tray to review ClamAV and Rustinel findings. The sidebar badge shows up to 99+ and the page shows the exact unread count. Critical alerts come first, then lower severity levels. Within each level, the most recently received findings come first. The app assigns High to ClamAV findings and uses Rustinel’s reported severity.
+Open **Findings** in the sidebar or tray to review ClamAV and Rustinel findings. The sidebar badge shows up to 99+ and the page shows the exact unread count. Critical alerts come first, then lower severity levels. Within each level, the most recently received findings come first. The app assigns High to ClamAV findings and uses Rustinel’s reported severity.
 
-Filter by source, severity and status. Click rows to select them across pages, or choose **Select all** for every matching record. Changing filters clears the selection. **Mark reviewed** clears unread status without changing files. **Quarantine** asks for confirmation and only processes eligible ClamAV files. Each file must still match its saved hash and pass a fresh detection check. The status records the action taken at the time. The Quarantine page shows the current vault contents.
+Filter by source, severity and status. Use checkboxes to select findings across pages, or choose **Select all** for every matching record. Changing filters clears the selection. **Mark reviewed** clears unread status without changing files. **Quarantine** asks for confirmation and only processes eligible ClamAV files. Each file must still match its saved hash and pass a fresh detection check. The status records the action taken at the time. The Quarantine page shows the current vault contents.
 
 The app stores local history, including paths, signatures and file hashes, in a private SQLite database under the app data directory. History persists until removed and works with floating alerts off. On first access the app skips existing Rustinel log entries. It subsequently resumes from saved positions in readable managed logs, including after a restart. Events removed from the logs before collection cannot be recovered. Malformed lines and agent lifecycle messages are skipped.
 
-A burst updates one summary with the count and highest severity. Automatic popups open at most once every 30 seconds. **Review all** opens Notifications. Closing a popup leaves its records unread.
+A burst updates one summary with the count and highest severity. Automatic popups open at most once every 30 seconds. **Review all** opens Findings. Closing a popup leaves its records unread.
 
-<img src="docs/screenshots/notification-burst.png" width="398" alt="One popup summarizing 600 simulated findings">
-
-Under **Settings → Notifications**, choose **Preview** to try a floating finding alert. Enable floating alerts to see new scan findings and readable managed Rustinel alerts while ClamAV UI runs, even when minimized. These optional popups display filenames or rule names over other apps, outside the system notification service. Hover to keep a popup open. **Review** opens Activity or Rustinel. **Quarantine** is available for a single hashed file and checks the contents and detection again before moving it. Permanent deletion stays in Quarantine.
-
-<img src="docs/screenshots/finding-alert.png" width="420" alt="Example ClamAV finding with Review and Quarantine actions">
-
-Enable scan result notifications in **Settings → Notifications**.
+Under **Settings → General → Notifications**, choose **Preview** to try a floating finding alert. Enable floating alerts to see new scan findings and readable managed Rustinel alerts while Harbor runs, even when minimized. These optional popups display filenames or rule names over other apps, outside the system notification service. Hover to keep a popup open. **Review** opens the scan or monitoring details. Turn on **Scan result notifications** in the same section for desktop summaries. **Quarantine** is available for a single hashed file and checks the contents and detection again before moving it. Permanent deletion stays in Quarantine.
 
 On macOS, copy the packaged app to Applications and allow notifications when prompted. macOS can reject notification requests from apps launched from a temporary directory. If notifications arrive silently, check the app’s banner and Focus settings. On Linux, install `notify-send` (provided by `libnotify-bin` on Debian and Ubuntu) and use a desktop session with a notification service.
 
 ## Review a scan
 
-During a scan, expand **Threats found** to review detections. **Activity** shows scan progress, coverage warnings, and detections for the current session. Review warnings to see which paths could not be scanned. For a detection, you can quarantine the file, ignore it for this scan, or exclude it from future scans. **Quarantine** lets you restore or delete isolated files. The sidebar badge counts isolated files and disappears when there are none. Incomplete transfers appear separately on the Quarantine page.
+During a scan, expand **Threats found** to review detections. **Findings → Scan history** shows scan progress, coverage warnings, and detections for the current session. Review warnings to see which paths could not be scanned. For a detection, you can quarantine the file, ignore it for this scan, or exclude it from future scans. **Quarantine** lets you restore or delete isolated files. The sidebar badge counts isolated files and disappears when there are none. Incomplete transfers appear separately on the Quarantine page.
 
 Quick Scan uses the folders configured in Settings. Full System scans stay on the selected filesystems. If the daemon disconnects, **Retry with clamscan** starts a separate scan attempt.
 
 ## Screenshots
 
-The macOS screenshots below and the Linux previews use sample files and scan results. Images follow your light or dark theme.
+These captures show Harbor on macOS with test profiles and simulated findings. The first seven examples follow your preferred color scheme.
 
 ### Scan
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scan-dark.png">
-  <img src="docs/screenshots/scan-light.png" width="940" alt="Scan on macOS. Scan presets and a drop area for files and folders.">
+  <img src="docs/screenshots/scan-light.png" width="940" alt="Scan presets and a drop area for files and folders.">
+</picture>
+
+### Schedules
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/schedules-dark.png">
+  <img src="docs/screenshots/schedules-light.png" width="940" alt="Quick Scan and optional JavaScript and Python package schedules.">
+</picture>
+
+### Protection
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/protection-dark.png">
+  <img src="docs/screenshots/protection.png" width="940" alt="ClamAV file scanning and optional endpoint monitoring.">
+</picture>
+
+### Monitoring
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rustinel-dark.png">
+  <img src="docs/screenshots/rustinel.png" width="940" alt="Setup options for a separately installed Rustinel service.">
+</picture>
+
+### Signatures
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/database-dark.png">
+  <img src="docs/screenshots/database-light.png" width="940" alt="ClamAV engine, signature version and updates.">
 </picture>
 
 ### Scan in progress
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/running-dark.png">
-  <img src="docs/screenshots/running-light.png" width="940" alt="Scan in progress on macOS. Progress ring, scan controls and the current folder.">
-</picture>
-
-### Activity
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/activity-dark.png">
-  <img src="docs/screenshots/activity-light.png" width="940" alt="Activity on macOS. Completed quick scan with a quarantined detection.">
-</picture>
-
-### Quarantine
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/quarantine-dark.png">
-  <img src="docs/screenshots/quarantine-light.png" width="940" alt="Quarantine on macOS. One isolated file with its signature, original path and recovery options.">
-</picture>
-
-### Protection and Rustinel
-
-<img src="docs/screenshots/protection.png" width="940" alt="Protection showing ClamAV signatures and optional Rustinel status.">
-
-<img src="docs/screenshots/rustinel.png" width="940" alt="Rustinel on a Mac without a managed installation.">
-
-### Database
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/database-dark.png">
-  <img src="docs/screenshots/database-light.png" width="940" alt="Database on macOS. Local ClamAV engine and signature database details.">
+  <img src="docs/screenshots/running-light.png" width="940" alt="Progress, pause and stop controls and the current folder.">
 </picture>
 
 ### Settings
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-  <img src="docs/screenshots/settings-light.png" width="940" alt="Settings on macOS. Startup preferences, notifications, scheduled scans and scan locations.">
+  <img src="docs/screenshots/settings-light.png" width="940" alt="Start at login and notification preferences.">
 </picture>
 
-### Linux previews
+### Findings and quarantine
 
-<details>
-<summary>Show all seven Linux previews</summary>
+<img src="docs/screenshots/findings.png" width="940" alt="Findings sorted by severity with unread indicators, filters and bulk selection.">
 
-These previews show the Linux controls rendered on macOS. Window borders, fonts and transparency vary by desktop.
+<img src="docs/screenshots/activity-dark.png" width="940" alt="Scan history showing a detection and the action taken.">
 
-**Overview**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-overview-dark.png">
-  <img src="docs/screenshots/linux-preview-overview-light.png" width="940" alt="Overview on Linux preview. Scan readiness, signature status and start at login.">
-</picture>
-
-**Scan**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-scan-dark.png">
-  <img src="docs/screenshots/linux-preview-scan-light.png" width="940" alt="Scan on Linux preview. Scan presets and a drop area for files and folders.">
-</picture>
-
-**Scan in progress**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-running-dark.png">
-  <img src="docs/screenshots/linux-preview-running-light.png" width="940" alt="Scan in progress on Linux preview. Progress ring, scan controls and the current folder.">
-</picture>
-
-**Activity**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-activity-dark.png">
-  <img src="docs/screenshots/linux-preview-activity-light.png" width="940" alt="Activity on Linux preview. Completed quick scan with a quarantined detection.">
-</picture>
-
-**Quarantine**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-quarantine-dark.png">
-  <img src="docs/screenshots/linux-preview-quarantine-light.png" width="940" alt="Quarantine on Linux preview. One isolated file with its signature, original path and recovery options.">
-</picture>
-
-**Database**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-database-dark.png">
-  <img src="docs/screenshots/linux-preview-database-light.png" width="940" alt="Database on Linux preview. Local ClamAV engine and signature database details.">
-</picture>
-
-**Settings**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-preview-settings-dark.png">
-  <img src="docs/screenshots/linux-preview-settings-light.png" width="940" alt="Settings on Linux preview. Startup preferences, notifications, scheduled scans and scan locations.">
-</picture>
-
-</details>
+<img src="docs/screenshots/quarantine-dark.png" width="680" alt="Quarantine in a compact window showing an isolated file and a separate incomplete transfer.">
 
 ## Build and test
 
@@ -305,7 +252,7 @@ Packages and SHA-256 files appear in `target/packages`. For macOS distribution, 
 Tag and push the commit you want to release.
 
 ```sh
-git tag -a v0.4.0 -m 'ClamAV UI v0.4.0'
+git tag -a v0.4.0 -m 'Harbor v0.4.0'
 git push origin v0.4.0
 ```
 
@@ -315,10 +262,10 @@ After a stable release is published, update the version and the Apple silicon DM
 
 ## Local data and recovery
 
-Scan results live in memory until you quit. Preferences and quarantined content stay on the machine, in macOS Application Support or the Linux XDG directories. ClamAV logging follows the existing ClamAV configuration.
+Scan history lasts until you quit. Findings and the last outcome of each schedule persist across sessions. Preferences and quarantined content stay on the machine, in macOS Application Support or the Linux XDG directories. ClamAV logging follows the existing ClamAV configuration.
 
 Quarantine checks the staged copy with `clamscan`, verifies its digest, and records the transfer before removing the source. It can require access to both scanners' signature databases. Restore creates its destination exclusively with private permissions. An interrupted transfer retains its record. If the original was staged, its location is recorded in the journal's `stage` column. Preserve the journal and payload together when investigating an incomplete transfer.
 
 ## License
 
-ClamAV UI is available under the [MIT License](LICENSE). Distributed builds include the [GPUI Kit Apache 2.0 license](licenses/gpui-kit-APACHE) and the [Lucide ISC notice](licenses/lucide-ISC).
+Harbor is available under the [MIT License](LICENSE). Distributed builds include the [GPUI Kit Apache 2.0 license](licenses/gpui-kit-APACHE) and the [Lucide ISC notice](licenses/lucide-ISC).

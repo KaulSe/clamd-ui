@@ -19,18 +19,16 @@ pub enum Kind {
     Danger,
     Switch(bool),
     Loading,
-    Dismiss,
 }
 
-pub type Action = Rc<dyn Fn(&(), &mut Window, &mut App)>;
+type Action = Rc<dyn Fn(&(), &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct Control {
-    pub label: SharedString,
-    pub kind: Kind,
-    pub palette: Palette,
-    pub action: Action,
-    native: bool,
+    label: SharedString,
+    kind: Kind,
+    palette: Palette,
+    action: Action,
 }
 
 impl Palette {
@@ -45,7 +43,6 @@ impl Palette {
             palette: self,
             kind: Kind::Standard,
             action: Rc::new(action),
-            native: true,
         }
     }
 }
@@ -56,12 +53,7 @@ impl Control {
         self
     }
 
-    pub fn in_window(mut self) -> Self {
-        self.native = false;
-        self
-    }
-
-    fn fallback(self) -> AnyElement {
+    fn element(self) -> AnyElement {
         let action = self.action;
         if let Kind::Switch(checked) = self.kind {
             return Switch::new(self.label.clone())
@@ -74,12 +66,12 @@ impl Control {
         let button = Button::new(self.label.clone())
             .accessibility_label(self.label.clone())
             .label(self.label)
-            .rounded(px(20.))
+            .rounded(px(9.))
             .h(px(34.))
             .px_4()
             .on_click(move |_, window, cx| action(&(), window, cx));
         match self.kind {
-            Kind::Files => button.primary().px_3().h(px(38.)).icon(IconName::File),
+            Kind::Files => button.px_3().h(px(38.)).icon(IconName::File),
             Kind::Folder => button.px_3().h(px(38.)).icon(IconName::Folder),
             Kind::Danger => button.danger(),
             Kind::Primary => button.primary(),
@@ -93,14 +85,6 @@ impl Control {
 impl RenderOnce for Control {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let wrapper = div().flex_shrink_0();
-        #[cfg(target_os = "macos")]
-        if self.native
-            && !matches!(self.kind, Kind::Files | Kind::Folder)
-            && crate::glass::supported()
-            && let Some(view) = crate::glass::control(&self, _window, _cx)
-        {
-            return wrapper.child(view);
-        }
-        wrapper.child(self.fallback())
+        wrapper.child(self.element())
     }
 }

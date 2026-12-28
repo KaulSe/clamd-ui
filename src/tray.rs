@@ -7,10 +7,10 @@ pub enum Command {
 }
 
 const MENU: [(&str, Command); 4] = [
-    ("Open ClamAV", Command::Open),
-    ("Notifications", Command::Notifications),
+    ("Open Harbor", Command::Open),
+    ("Findings", Command::Notifications),
     ("Quick Scan", Command::QuickScan),
-    ("Quit ClamAV UI", Command::Quit),
+    ("Quit Harbor", Command::Quit),
 ];
 
 const SIZE: u32 = 18;
@@ -66,7 +66,7 @@ mod platform {
             }
             let pixels = icon_pixels().flat_map(|alpha| [0, 0, 0, alpha]).collect();
             let icon = TrayIconBuilder::new()
-                .with_tooltip("ClamAV")
+                .with_tooltip("Harbor")
                 .with_icon_templated(Icon::from_rgba(pixels, SIZE, SIZE)?)
                 .with_menu(Box::new(menu))
                 .build()?;
@@ -113,7 +113,7 @@ mod platform {
         }
 
         fn title(&self) -> String {
-            "ClamAV".into()
+            "Harbor".into()
         }
 
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -121,7 +121,7 @@ mod platform {
                 width: SIZE as i32,
                 height: SIZE as i32,
                 data: icon_pixels()
-                    .flat_map(|alpha| [alpha, 80, 129, 240])
+                    .flat_map(|alpha| [alpha, 64, 194, 162])
                     .collect(),
             }]
         }
@@ -131,7 +131,7 @@ mod platform {
                 .map(|(label, command)| {
                     StandardItem {
                         label: if matches!(command, Command::Notifications) && self.1 > 0 {
-                            format!("Notifications ({})", self.1)
+                            format!("Findings ({})", self.1)
                         } else {
                             label.into()
                         },

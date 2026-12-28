@@ -60,10 +60,11 @@ impl Desktop {
             _ => format!("{count} scans this session"),
         };
         let summary = if count == 0 {
-            "Scan results appear here until you quit ClamAV.".into()
+            "Scan results appear here until you quit Harbor.".into()
         } else {
             format!(
-                "{scanned} files processed · {detections} {}",
+                "{} processed · {detections} {}",
+                files(scanned),
                 if detections == 1 {
                     "detection"
                 } else {
@@ -71,39 +72,36 @@ impl Desktop {
                 }
             )
         };
-        let diameter = match (compact, count) {
-            (true, _) => 110.,
-            (_, 0) => 200.,
-            _ => 146.,
-        };
-        let mut body = column().gap_3().child(
-            column()
+        if count == 0 {
+            return column()
                 .items_center()
-                .mb_3()
-                .when(count == 0, |d| d.mt(px(if compact { 16. } else { 54. })))
-                .child(img(self.illustrations.clock.clone()).size(px(diameter)))
+                .text_center()
+                .gap_2()
+                .mt(px(if compact { 16. } else { 54. }))
+                .child(icon("Activity", if compact { 52. } else { 72. }, t.accent))
+                .child(heading(if compact { 22. } else { 26. }).child(title))
+                .child(t.detail().text_size(px(15.)).child(summary))
                 .child(
-                    heading(if compact { 24. } else { 30. })
-                        .font_weight(FontWeight::BOLD)
-                        .child(title),
-                )
-                .child(t.detail().text_size(px(16.)).child(summary))
-                .when(count == 0, |d| {
-                    d.child(
-                        row().mt_5().child(
-                            Button::new("open-scan")
-                                .primary()
-                                .h(px(40.))
-                                .min_w(px(150.))
-                                .rounded(px(20.))
-                                .label("Choose scan")
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.page = "Scan";
-                                    cx.notify()
-                                })),
-                        ),
-                    )
-                }),
+                    row().mt_3().child(
+                        Button::new("open-scan")
+                            .primary()
+                            .h(px(38.))
+                            .min_w(px(146.))
+                            .rounded(px(9.))
+                            .label("Choose scan")
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.page = "Scan";
+                                cx.notify()
+                            })),
+                    ),
+                );
+        }
+        let mut body = column().gap_3().child(
+            row()
+                .flex_wrap()
+                .gap_2()
+                .child(heading(16.).child(title))
+                .child(t.detail().child(summary)),
         );
         for (i, a) in self.attempts.iter().enumerate().rev() {
             let elapsed = if a.status == "Scanning" {
@@ -112,28 +110,20 @@ impl Desktop {
                 a.elapsed
             };
             let mut scan_panel = t.panel().id(("scan", i)).p_4().gap_3();
-            let color = match a.status.as_str() {
-                "Scanning" => t.accent,
-                "Incomplete" => t.warning,
-                "Completed" if a.warning_count == 0 && a.findings.is_empty() => t.success,
-                _ => t.muted,
-            };
-            let status = if a.status == "Scanning" && self.pause_started.is_some() {
-                "Paused"
-            } else {
-                &a.status
+            let (status, color) = match a.status.as_str() {
+                "Scanning" if self.cancel.load(Ordering::Relaxed) => ("Stopping…", t.muted),
+                "Scanning" if self.pause_started.is_some() => ("Paused", t.warning),
+                "Scanning" => ("Scanning", t.accent),
+                "Completed" if !a.findings.is_empty() => ("Detections", t.danger),
+                "Completed" if a.warning_count > 0 => ("Completed with warnings", t.warning),
+                "Completed" => ("Completed", t.success),
+                "Canceled" => ("Canceled", t.muted),
+                other => (other, t.warning),
             };
             let mut header = row()
                 .flex_wrap()
-                .child(
-                    row()
-                        .justify_center()
-                        .rounded(px(9.))
-                        .size(px(34.))
-                        .bg(color.opacity(0.12))
-                        .child(icon("Scan", 20., color)),
-                )
-                .child(heading(18.).child(a.title.clone()))
+                .child(icon("Scan", 20., color))
+                .child(heading(17.).child(a.title.clone()))
                 .child(t.status(status.to_owned(), color))
                 .child(div().flex_1());
             if a.status == "Scanning" {
@@ -181,12 +171,13 @@ impl Desktop {
                     );
                 }
                 format!(
-                    "{} of {total} files · {}%",
+                    "{} of {} · {}%",
                     a.processed,
+                    files(total),
                     (fraction * 100.) as usize
                 )
             } else {
-                format!("{} files processed", a.processed)
+                format!("{} processed", files(a.processed))
             };
             let n = a.findings.len();
             scan_panel = scan_panel.child(
@@ -206,7 +197,7 @@ impl Desktop {
                             )),
                     ),
             );
-            if !a.location.is_empty() {
+            if !a.location.is_empty() && a.location != "Finding scan targets…" {
                 scan_panel = scan_panel.child(t.detail().child(format!(
                     "{} · {}",
                     if a.status == "Scanning" {
@@ -308,11 +299,21 @@ impl Desktop {
                 .flex_wrap()
                 .gap_2()
                 .id(SharedString::from(format!("finding-{i}-{j}")));
+            if f.hash.is_none() {
+                list = list.child(
+                    t.detail()
+                        .text_color(t.warning)
+                        .child("Rescan this file before quarantining it."),
+                );
+            }
             for (action, label) in [
                 ("Quarantine", "Quarantine"),
                 ("Ignore", "Ignore once"),
                 ("Exclude", "Exclude from future scans"),
             ] {
+                if action == "Quarantine" && f.hash.is_none() {
+                    continue;
+                }
                 controls = controls.child(
                     t.button(
                         label,

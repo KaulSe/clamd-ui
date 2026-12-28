@@ -13,6 +13,7 @@ pub(super) struct Monitor {
     message: String,
     mode: Option<Mode>,
     action: bool,
+    failed: bool,
     diagnostics: Option<(String, Instant)>,
 }
 struct Mode {
@@ -46,6 +47,26 @@ impl Mode {
 }
 
 impl Monitor {
+    pub(super) fn status(&self, t: Palette) -> (&'static str, Rgba) {
+        let status = self.snapshot.as_ref().map_or(
+            if self.message.is_empty() {
+                "Checking…"
+            } else {
+                "Unknown"
+            },
+            |s| s.status,
+        );
+        (
+            status,
+            match status {
+                "Running" => t.success,
+                "Failed" => t.danger,
+                "Unknown" | "Stopped" => t.warning,
+                _ => t.muted,
+            },
+        )
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.checked = None
     }
@@ -60,6 +81,13 @@ impl Monitor {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         self.action = action.is_some();
+        if self.action {
+            self.message.clear();
+            self.failed = false;
+            if !matches!(action, Some(Action::Inspect)) {
+                self.diagnostics = None;
+            }
+        }
         let revision = self
             .mode
             .as_ref()
@@ -98,7 +126,7 @@ impl Desktop {
         let config = &self.settings.rustinel;
         let mut panel = t.panel().p_4().gap_3()
             .child(heading(17.).child("Rustinel locations"))
-            .child(t.detail().child("Choose a portable installation folder or override the config and alert directory. Defaults detect the local installation automatically."));
+            .child(t.detail().child("Harbor detects Rustinel automatically. Custom locations let you read alerts from a separate installation. Service controls require the default managed installation."));
         for (field, label, value, folder) in [
             (
                 RustinelPath::Installation,
@@ -152,9 +180,15 @@ impl Desktop {
                     ));
                 }
             }
-            panel = panel.child(line);
+            panel = panel.child(t.rule()).child(line);
         }
-        panel
+        panel.child(row().child(t.button(
+            "View monitoring",
+            cx.listener(|s, _, _, cx| {
+                s.navigate("Rustinel");
+                cx.notify()
+            }),
+        )))
     }
 
     fn set_rustinel_locations(&mut self, locations: Locations) {
@@ -180,12 +214,23 @@ impl Desktop {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return false,
                 Err(_) => {
+                    m.failed = true;
+                    m.diagnostics = None;
                     m.snapshot = None;
                     m.mode = None;
                     m.message = "Refresh failed. Retry to check the service.".into()
                 }
                 Ok(u) => {
+                    if m.snapshot
+                        .as_ref()
+                        .is_none_or(|prev| prev.status != u.snapshot.status)
+                    {
+                        m.diagnostics = None;
+                        m.message.clear();
+                        m.failed = false;
+                    }
                     if let Some(result) = u.result {
+                        m.failed = result.is_err();
                         m.message = match result {
                             Ok(text) => {
                                 if text.starts_with("Diagnostics:") {
@@ -205,14 +250,9 @@ impl Desktop {
                         };
                     }
                     if !u.snapshot.helper
-                        || matches!(u.snapshot.status, "Not installed" | "Unknown")
+                        || !matches!(u.snapshot.status, "Running" | "Stopped" | "Failed")
                     {
-                        m.mode = None
-                    }
-                    if m.snapshot
-                        .as_ref()
-                        .is_some_and(|prev| prev.status != u.snapshot.status)
-                    {
+                        m.mode = None;
                         m.diagnostics = None;
                     }
                     m.snapshot = Some(u.snapshot);
@@ -223,7 +263,7 @@ impl Desktop {
             m.action = false;
             return true;
         }
-        if matches!(self.page, "Protection" | "Rustinel")
+        if matches!(self.page, "Overview" | "Protection" | "Rustinel")
             && !self.quitting
             && m.checked.is_none_or(|t| {
                 t.elapsed() >= Duration::from_secs(if self.page == "Rustinel" { 4 } else { 15 })
@@ -238,66 +278,118 @@ impl Desktop {
     pub(super) fn protection_page(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.rustinel;
         let mut page = column().gap_3();
-        let overview = self.page == "Protection";
-        if overview {
+        if self.page == "Protection" {
             let (engine, summary) = self.signature_summary();
-            page = page.child(
-                t.panel()
-                    .p_4()
-                    .gap_2()
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(heading(17.).child("ClamAV"))
-                            .child(t.button(
-                                "Database",
-                                cx.listener(|s, _, _, cx| {
-                                    s.page = "Database";
-                                    cx.notify()
-                                }),
-                            )),
-                    )
-                    .child(
-                        t.detail()
-                            .child(format!("{engine}  ·  Signatures: {summary}")),
-                    ),
-            );
+            let (status, color) = m.status(t);
+            let info = match &m.snapshot {
+                Some(r) if r.status == "Not installed" => {
+                    "Set up optional monitoring with Rustinel"
+                }
+                Some(r) if r.status == "External" => "Rustinel · Managed separately",
+                Some(r) if r.access_needed => "Rustinel · Alert access required",
+                Some(r) if r.feed.is_err() => "Rustinel · Alerts unavailable",
+                Some(_) => "Rustinel · Process and network activity",
+                None => "Rustinel service",
+            };
+            let mode = self.engine_mode();
+            let files = t
+                .panel()
+                .overflow_hidden()
+                .child(self.detail_link(
+                    t,
+                    cx,
+                    "Engine",
+                    "File scanner",
+                    engine.to_owned(),
+                    Some((
+                        if mode.starts_with("Daemon unreachable") {
+                            "Fallback"
+                        } else {
+                            mode
+                        },
+                        if mode == "Scanner unavailable" || mode.starts_with("Daemon unreachable") {
+                            t.warning
+                        } else {
+                            t.muted
+                        },
+                    )),
+                ))
+                .child(t.rule())
+                .child(self.detail_link(
+                    t,
+                    cx,
+                    "Database",
+                    "Signatures",
+                    self.database.timestamp(),
+                    Some((
+                        summary,
+                        if summary == "Up to date" {
+                            t.success
+                        } else {
+                            t.warning
+                        },
+                    )),
+                ))
+                .child(t.rule())
+                .child(self.detail_link(
+                    t,
+                    cx,
+                    "Scheduled Scans",
+                    "Scheduled scans",
+                    self.schedules.next_run(),
+                    None,
+                ));
+            page = page
+                .child(heading(17.).child("File protection"))
+                .child(files)
+                .child(heading(17.).mt_2().child("Live monitoring"))
+                .child(t.panel().overflow_hidden().child(self.detail_link(
+                    t,
+                    cx,
+                    "Rustinel",
+                    "Endpoint monitoring",
+                    info.into(),
+                    Some((status, color)),
+                )));
+            #[cfg(any(target_os = "linux", test))]
+            {
+                page = page.child(self.on_access_page(t, cx));
+            }
+            return page;
         }
-        let mut header = row()
-            .flex_wrap()
-            .justify_between()
-            .child(heading(17.).child(if overview {
-                "Rustinel"
-            } else {
-                "Endpoint monitoring"
-            }));
-        if overview {
-            header = header.child(t.button(
-                "Open Rustinel",
+        let (status, color) = m.status(t);
+        let locations = || {
+            t.button(
+                "Configure locations",
                 cx.listener(|s, _, _, cx| {
-                    s.page = "Rustinel";
-                    s.rustinel.invalidate();
+                    s.open_settings("Rustinel");
                     cx.notify()
                 }),
-            ))
-        } else {
-            header = header
-                .child(t.button(
-                    "Configure locations",
-                    cx.listener(|s, _, _, cx| {
-                        s.page = "Settings";
-                        cx.notify();
-                    }),
-                ))
-                .child(t.button(
-                    "Refresh",
-                    cx.listener(|s, _, _, cx| {
-                        s.rustinel.start(None, &s.settings.rustinel);
-                        cx.notify()
-                    }),
-                ))
-        }
-        let mut service = t.panel().p_4().gap_2().child(header);
+            )
+        };
+        let refresh = t
+            .button(
+                "Refresh",
+                cx.listener(|s, _, _, cx| {
+                    s.rustinel.start(None, &s.settings.rustinel);
+                    cx.notify()
+                }),
+            )
+            .when(m.pending.is_some(), |b| b.kind(Kind::Loading));
+        let header = row()
+            .flex_wrap()
+            .gap_2()
+            .child(icon("Rustinel", 21., t.emphasis))
+            .child(heading(17.).child("Rustinel service"))
+            .child(t.status(status, color))
+            .child(div().flex_1())
+            .child(
+                row()
+                    .gap_2()
+                    .when(status != "Not installed", |d| d.child(locations()))
+                    .child(refresh),
+            );
+        let mut service = t.panel().p_4().gap_3().child(header);
         let action = |a: Action, label: &'static str, prompt: &'static str| {
             t.button(
                 label,
@@ -310,71 +402,77 @@ impl Desktop {
             )
         };
         if let Some(r) = &m.snapshot {
-            let color = match r.status {
-                "Running" => t.success,
-                "Failed" => t.danger,
-                _ => t.muted,
-            };
-            let info = if r.access_needed {
-                "Alert access required".to_string()
-            } else if !r.detail.is_empty() {
-                r.detail.clone()
-            } else if r.feed.is_ok() {
-                "Alert history available".into()
-            } else {
-                "Alert history unavailable".into()
-            };
-            service = service.child(
-                row()
-                    .flex_wrap()
-                    .child(t.status(r.status, color))
-                    .child(t.detail().flex_1().child(info)),
-            );
-            if r.status == "Not installed" && !overview {
-                service = service.child(t.rule()).child(
-                    t.detail().child("Rustinel monitors processes and network activity alongside ClamAV file scans. Use Configure locations to connect a custom installation, or install the managed service and refresh.")
-                );
+            if r.status == "Not installed" {
+                service=service.child(t.detail().child("Rustinel can monitor process and network activity alongside ClamAV scans. ClamAV works independently."))
+                    .child(t.rule())
+                    .child(heading(15.).child("Set up Rustinel"))
+                    .child(t.detail().child("Install the managed service separately, then refresh this page. For an existing installation, choose its folder or alert directory."));
+                if self.settings.rustinel.installation.is_some()
+                    || self.settings.rustinel.logs.is_some()
+                    || self.settings.rustinel.config.is_some()
+                {
+                    service = service.child(
+                        t.detail()
+                            .text_color(t.warning)
+                            .child("No installation found at the configured locations."),
+                    );
+                }
                 #[cfg(target_os = "macos")]
                 {
-                    service = service.child(t.detail().child(
-                        "Grant Full Disk Access to the signed Rustinel app in System Settings.",
-                    ));
+                    service=service.child(t.detail().child("On macOS, grant Full Disk Access to the signed Rustinel app in System Settings."));
                 }
                 service = service.child(
-                    row().child(
-                        t.button("Installation guide", |_, _, cx| {
-                            cx.open_url("https://docs.rustinel.io/operations/")
-                        })
-                        .kind(Kind::Primary),
-                    ),
+                    row()
+                        .flex_wrap()
+                        .child(
+                            t.button("Installation guide", |_, _, cx| {
+                                cx.open_url("https://docs.rustinel.io/operations/")
+                            })
+                            .kind(Kind::Primary),
+                        )
+                        .child(locations()),
                 );
-            } else if !overview {
+                return page.child(service);
+            } else {
+                if !r.detail.is_empty() {
+                    service = service.child(t.detail().child(r.detail.clone()));
+                }
+                if r.status == "Service not installed" {
+                    service = service.child(t.detail().text_color(t.warning).child(
+                        "The Rustinel binary is present, but the managed service is missing.",
+                    ));
+                }
+
                 if let Some((details, when)) = &m.diagnostics {
                     service = service.child(t.detail().child(format!(
                         "{details}  ·  Checked {}s ago",
                         when.elapsed().as_secs()
                     )));
-                } else {
-                    service = service.child(t.detail().child("Sensor health unverified."));
+                } else if r.status != "External" {
+                    service =
+                        service.child(t.detail().child("Sensor health has not been verified."));
                 }
                 if !m.message.is_empty() {
-                    service = service.child(t.detail().child(m.message.clone()))
+                    service = service.child(
+                        t.detail()
+                            .when(m.failed, |d| d.text_color(t.danger))
+                            .child(m.message.clone()),
+                    )
                 }
                 if m.action {
                     service = service.child(
                         t.detail()
                             .child("Waiting for authorization or service confirmation…"),
                     )
-                } else if !r.helper && r.status != "External" {
+                } else if !r.helper && !matches!(r.status, "External" | "Service not installed") {
                     let hint = if cfg!(target_os = "macos") {
-                        "Install Rustinel Controls.pkg from the ClamAV UI disk image."
+                        "install Rustinel Controls.pkg from the ClamAV UI disk image."
                     } else {
-                        "Install the libexec helper from the Linux archive and enable polkit."
+                        "install the libexec helper from the Linux archive and enable polkit."
                     };
-                    service = service.child(
-                        t.detail()
-                            .child(format!("{hint} Expected helper at {HELPER}.")),
-                    );
+                    service = service.child(t.detail().child(format!(
+                        "For administrator controls, {hint} Helper path · {HELPER}"
+                    )));
                 }
                 #[cfg(target_os = "macos")]
                 if r.ownership_repair && !m.action && r.helper {
@@ -391,7 +489,12 @@ impl Desktop {
                     );
                 }
                 if !m.action && r.helper && matches!(r.status, "Running" | "Stopped" | "Failed") {
-                    let mut buttons = row().flex_wrap();
+                    let prompt = "Run Rustinel diagnostics with administrator approval? Only the result and telemetry freshness are displayed.";
+                    let mut buttons = row().gap_2().flex_wrap().child(action(
+                        Action::Health,
+                        "Check health",
+                        prompt,
+                    ));
                     if r.status == "Running" {
                         let restart = "Restart Rustinel? Monitoring will pause briefly.";
                         let stop =
@@ -409,12 +512,7 @@ impl Desktop {
                             .kind(Kind::Primary),
                         )
                     }
-                    let prompt = "Run Rustinel diagnostics with administrator approval? Only the result and telemetry freshness are displayed.";
-                    service = service.child(buttons.child(action(
-                        Action::Health,
-                        "Check health",
-                        prompt,
-                    )));
+                    service = service.child(buttons);
                 }
             }
         } else {
@@ -425,24 +523,14 @@ impl Desktop {
             }))
         }
         page = page.child(service);
-        if overview {
-            #[cfg(any(target_os = "linux", test))]
-            {
-                page = page.child(self.on_access_page(t, cx));
-            }
-            return page;
-        }
         let Some(r) = &m.snapshot else { return page };
-        if r.status == "Not installed" {
-            return page;
-        }
         let can_request =
             r.helper && !m.action && matches!(r.status, "Running" | "Stopped" | "Failed");
-        let mut response = t
-            .panel()
-            .p_4()
+        let mut response = column()
+            .flex_1()
             .gap_2()
             .child(heading(17.).child("Automatic response"));
+        let mut policy = row().p_4();
         if let Some(mode) = &m.mode {
             let mut line = row().flex_wrap().child(t.detail().child(format!(
                 "Last read: {}  ·  Live state unconfirmed",
@@ -469,22 +557,38 @@ impl Desktop {
                 )
             }
         } else {
-            let hint = "Read the saved settings before changing automatic termination. Monitoring alone does not stop processes.";
+            let hint = "Read the saved policy to see whether Rustinel can stop detected processes.";
             response = response.child(t.detail().child(hint));
         }
         if can_request {
             let prompt = "Read Rustinel’s response settings with administrator approval? This does not change them.";
-            response =
-                response.child(row().child(action(Action::Inspect, "Read settings", prompt)));
+            policy = policy
+                .child(response)
+                .child(action(Action::Inspect, "Read settings", prompt));
+        } else {
+            policy = policy.child(response);
         }
-        if r.status != "External" {
-            page = page.child(response);
-        }
-        let mut alerts = t
-            .panel()
-            .p_4()
-            .gap_3()
-            .child(heading(17.).child("Recent alerts"));
+        let show_response = matches!(r.status, "Running" | "Stopped" | "Failed") && r.helper;
+        let mut alerts =
+            t.panel()
+                .p_4()
+                .gap_3()
+                .child(
+                    row()
+                        .justify_between()
+                        .child(heading(17.).child("Recent alerts"))
+                        .child(t.button(
+                            "View findings",
+                            cx.listener(|s, _, _, cx| {
+                                s.center.rustinel_history();
+                                s.page = "Notifications";
+                                cx.notify()
+                            }),
+                        )),
+                )
+                .child(t.detail().child(
+                    "These entries come from local logs. New alerts also appear in Findings.",
+                ));
         match &r.feed {
             Err(_) if r.access_needed => {
                 alerts =
@@ -498,11 +602,18 @@ impl Desktop {
                     alerts = alerts.child(row().child(button));
                 }
             }
-            Err(e) => alerts = alerts.child(t.detail().child(e.to_string())),
+            Err(e) => {
+                alerts = alerts.child(
+                    t.detail()
+                        .text_color(t.warning)
+                        .child(format!("Cannot read alerts · {e}")),
+                )
+            }
             Ok(feed) => {
                 if feed.skipped > 0 {
                     alerts = alerts.child(
                         t.detail()
+                            .text_color(t.warning)
                             .child(format!("Skipped {} unreadable records.", feed.skipped)),
                     )
                 }
@@ -527,12 +638,14 @@ impl Desktop {
                                     .child(t.status(a.severity.clone(), color))
                                     .child(heading(14.).flex_1().child(a.rule.clone())),
                             )
-                            .child(t.detail().child(format!("{}  ·  {}", a.time, a.subject))),
+                            .child(t.detail().child(local_timestamp(&a.time)))
+                            .child(t.detail().child(a.subject.clone())),
                     );
                 }
             }
         }
-        page.child(alerts)
+        page.when(show_response, |d| d.child(t.panel().child(policy)))
+            .child(alerts)
     }
 }
 

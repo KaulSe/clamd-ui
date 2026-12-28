@@ -206,13 +206,13 @@ impl Popup {
 }
 
 impl Render for Popup {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let desktop = cx.global::<DesktopSession>().desktop.read(cx);
         let (source, title, detail, can_isolate) = match &self.0 {
             Notice::Scan { attempt, first } => {
                 let f = &desktop.attempts[*attempt].findings[*first];
                 (
-                    "ClamAV  ·  Threat detected",
+                    "Harbor  ·  File detection",
                     f.path
                         .file_name()
                         .unwrap_or_default()
@@ -223,59 +223,38 @@ impl Render for Popup {
                 )
             }
             Notice::Group { count, highest } => (
-                "Notification Center",
+                "Harbor  ·  Findings",
                 format!("{count} new findings"),
                 format!("Highest severity · {}", LEVELS[*highest]),
                 false,
             ),
             Notice::Endpoint { rule, level } => (
-                "Rustinel  ·  Security alert",
+                "Harbor  ·  Monitoring alert",
                 rule.clone(),
                 format!("{} severity", LEVELS[*level]),
                 false,
             ),
             Notice::Preview => (
-                "ClamAV  ·  Preview",
+                "Harbor  ·  Preview",
                 "sample-attachment.zip".into(),
                 "Example detection · No action needed".into(),
                 false,
             ),
         };
         let endpoint = matches!(self.0, Notice::Endpoint { .. });
-        let accent = rgb(if endpoint { 0xffcc79 } else { 0xff928a });
-        let muted = rgb(0xb8c3d6);
+        let t = Palette::new(window);
+        let accent = match self.0.stats().1 {
+            4.. => t.danger,
+            3 => t.warning,
+            _ => t.emphasis,
+        };
+        let muted = t.muted;
         let button = |label: &'static str, primary: bool| {
-            row()
-                .id(label)
-                .justify_center()
-                .gap_1()
-                .cursor_pointer()
-                .rounded(px(9.))
+            Button::new(label)
+                .label(label)
                 .h(px(32.))
-                .px_3()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .bg(if primary {
-                    rgb(0xd5e6ff)
-                } else {
-                    rgb(0x303d52)
-                })
-                .text_color(if primary {
-                    rgb(0x142440)
-                } else {
-                    rgb(0xf4f7ff)
-                })
-                .hover(move |s| {
-                    s.bg(if primary {
-                        rgb(0xffffff)
-                    } else {
-                        rgb(0x415270)
-                    })
-                })
-                .when(label == "Quarantine", |r| {
-                    r.child(icon("Quarantine", 15., rgb(0x142440)))
-                })
-                .child(label)
+                .rounded(px(9.))
+                .when(primary, |b| b.primary())
         };
         let preview = matches!(self.0, Notice::Preview);
         let actions = row()
@@ -313,9 +292,9 @@ impl Render for Popup {
                 .p(px(17.))
                 .rounded(px(15.))
                 .border_1()
-                .border_color(rgb(0x435169))
-                .bg(rgb(0x162134))
-                .text_color(rgb(0xf5f8ff))
+                .border_color(t.line)
+                .bg(t.surface)
+                .text_color(t.ink)
                 .child(
                     row()
                         .gap_2()
@@ -323,17 +302,12 @@ impl Render for Popup {
                         .child(heading(13.).text_color(muted).child(source))
                         .child(div().flex_1())
                         .child(
-                            div()
-                                .id("close-alert")
-                                .cursor_pointer()
-                                .rounded_full()
-                                .size(px(23.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .hover(|s| s.bg(rgb(0x435169)))
-                                .text_color(muted)
-                                .child("×")
+                            Button::new("close-alert")
+                                .ghost()
+                                .p_0()
+                                .size(px(26.))
+                                .accessibility_label("Close alert")
+                                .child(icon("close", 16., t.muted))
                                 .on_click(|_, w, _| w.remove_window()),
                         ),
                 )
@@ -345,11 +319,7 @@ impl Render for Popup {
                                 .size(px(43.))
                                 .flex_shrink_0()
                                 .rounded(px(14.))
-                                .bg(if endpoint {
-                                    rgb(0x46392e)
-                                } else {
-                                    rgb(0x4b2e3b)
-                                })
+                                .bg(accent.opacity(0.11))
                                 .child(icon(
                                     if endpoint { "Rustinel" } else { "warning" },
                                     25.,

@@ -3,9 +3,7 @@ use clamd_integration::{scan, settings, vault};
 use gpui_kit::{
     component::{
         Sizable,
-        badge::Badge,
         button::{Button, ButtonVariants},
-        label::Label,
         progress::Progress,
     },
     prelude::*,
@@ -29,8 +27,7 @@ mod center;
 mod controls;
 mod dashboard;
 mod engine;
-#[cfg(target_os = "macos")]
-mod glass;
+mod navigation;
 use controls::Kind;
 mod automation;
 mod instance;
@@ -44,21 +41,11 @@ mod ui;
 use ui::*;
 actions!(clamd_ui, [QuitClamAv]);
 fn sidebar_width(compact: bool) -> f32 {
-    if compact { 166. } else { 210. }
+    if compact { 165. } else { 204. }
 }
 
 fn compact_layout(window: &Window) -> bool {
     window.viewport_size().width < px(830.)
-}
-
-fn scan_highlight(hovered: bool, window: &mut Window, cx: &mut App) -> f32 {
-    gpui_kit::base::transition(
-        "scan-highlight",
-        if hovered { 1. } else { 0. },
-        gpui_kit::base::Transition::new(Duration::from_millis(180)),
-        window,
-        cx,
-    )
 }
 
 fn load_quarantine() -> std::result::Result<Vec<vault::Item>, String> {
@@ -69,11 +56,7 @@ fn load_quarantine() -> std::result::Result<Vec<vault::Item>, String> {
 
 struct Desktop {
     quarantine: std::result::Result<Vec<vault::Item>, String>,
-    illustrations: Illustrations,
-    glass_sidebar: bool,
-    footer_hovered: bool,
-    #[cfg(target_os = "macos")]
-    scan_window: Option<glass::ScanWindow>,
+    settings_tab: &'static str,
     schedules: automation::Schedules,
     schedule_editor: Option<scheduled_scans::ScheduleEditor>,
     settings: Settings,
@@ -192,8 +175,7 @@ impl Desktop {
                     unreachable!("desktop events are aggregated by the worker")
                 }
                 Event::End(s) => {
-                    let s = if s == "Completed" && a.processed == 0 && self.schedules.running_job()
-                    {
+                    let s = if s == "Completed" && a.processed == 0 {
                         "No files scanned".to_string()
                     } else {
                         s
@@ -252,7 +234,7 @@ impl Desktop {
         }
     }
 
-    fn login_switch(&self, enabled: bool, t: Palette, cx: &mut Context<Self>) -> controls::Control {
+    fn login_switch(&self, enabled: bool, t: Palette, cx: &Context<Self>) -> controls::Control {
         t.button(
             "Start at login",
             cx.listener(move |s, _, _, cx| {
@@ -288,13 +270,43 @@ impl Desktop {
         }
     }
 
-    fn scan_label(&self) -> &'static str {
-        if !self.preset_configured() {
-            "Set up"
-        } else if self.page == "Overview" {
-            "Quick Scan"
+    fn open_settings(&mut self, tab: &'static str) {
+        self.page = "Settings";
+        self.settings_tab = tab;
+    }
+
+    fn preset_button(&self, cx: &Context<Self>) -> Button {
+        let title = self.scan_title();
+        let label = if !self.preset_configured() {
+            "Set up scan"
         } else {
-            "Scan"
+            match title {
+                "Home scan" => "Start Home Scan",
+                "Full system scan" => "Start Full System Scan",
+                _ => "Start Quick Scan",
+            }
+        };
+        Button::new("start-preset")
+            .primary()
+            .label(label)
+            .rounded(px(9.))
+            .h(px(38.))
+            .px_5()
+            .on_click(cx.listener(|s, _, _, cx| {
+                s.start_preset();
+                cx.notify()
+            }))
+    }
+
+    fn choose_scan(&mut self, folders: bool) {
+        let picker = rfd::FileDialog::new();
+        let selection = if folders {
+            picker.pick_folders()
+        } else {
+            picker.pick_files()
+        };
+        if let Some(paths) = selection {
+            self.start("Custom scan", paths, false);
         }
     }
 
@@ -305,7 +317,7 @@ impl Desktop {
             _ => self.settings.drives.clone(),
         };
         if roots.is_empty() {
-            self.page = "Settings";
+            self.open_settings("Locations");
         } else {
             self.start(self.scan_title(), roots, false);
         }
@@ -319,81 +331,6 @@ impl Desktop {
         }
     }
 
-    fn scan_footer(
-        &self,
-        t: Palette,
-        diameter: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let title = self.scan_title();
-        let configured = self.preset_configured();
-        let label = self.scan_label();
-        let hover = scan_highlight(self.footer_hovered, window, cx);
-        let face = row()
-            .id("scan-face")
-            .size(px(diameter))
-            .justify_center()
-            .rounded_full()
-            .bg(linear_gradient(
-                165. - 12. * hover,
-                linear_color_stop(rgb(0x2cbfe9), 0.),
-                linear_color_stop(rgb(0x0758c9), 0.9),
-            ))
-            .border_2()
-            .border_color(white().opacity(0.68 + 0.26 * hover))
-            .shadow(vec![BoxShadow {
-                inset: false,
-                color: rgb(0x146ebb).opacity(0.25 + 0.12 * hover).into(),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(16. + hover * 5.),
-                spread_radius: px(2.),
-            }])
-            .on_hover(cx.listener(|s, hovered: &bool, _, cx| {
-                s.footer_hovered = *hovered;
-                cx.notify();
-            }))
-            .active(|style| style.bg(rgb(0x0758a8)))
-            .child(
-                heading(if label == "Scan" {
-                    19.
-                } else {
-                    diameter * 0.145
-                })
-                .text_color(white())
-                .child(label),
-            );
-        let button = Button::new("start-preset")
-            .ghost()
-            .p_0()
-            .size(px(diameter))
-            .rounded(px(diameter / 2.))
-            .accessibility_label(format!(
-                "{} {title}",
-                if configured { "Start" } else { "Configure" }
-            ))
-            .on_click(cx.listener(|s, _, _, cx| {
-                s.start_preset();
-                cx.notify()
-            }))
-            .child(face);
-        row()
-            .relative()
-            .justify_center()
-            .flex_shrink_0()
-            .h(px(diameter + 32.))
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .w_full()
-                    .h(px(diameter / 2. + 16.))
-                    .border_t_1()
-                    .border_color(t.surface.opacity(0.85))
-                    .bg(t.surface.opacity(0.48)),
-            )
-            .child(button)
-    }
     fn render_panel(&self, t: Palette, busy: bool, compact: bool, cx: &mut Context<Self>) -> Div {
         let mut body = column().gap_3();
         match self.page {
@@ -407,10 +344,8 @@ impl Desktop {
                     .button(
                         "Choose files…",
                         cx.listener(|s, _, _, cx| {
-                            if let Some(paths) = rfd::FileDialog::new().pick_files() {
-                                s.start("Custom scan", paths, false);
-                                cx.notify()
-                            }
+                            s.choose_scan(false);
+                            cx.notify();
                         }),
                     )
                     .kind(Kind::Files);
@@ -418,41 +353,39 @@ impl Desktop {
                     .button(
                         "Choose folder…",
                         cx.listener(|s, _, _, cx| {
-                            if let Some(paths) = rfd::FileDialog::new().pick_folders() {
-                                s.start("Custom scan", paths, false);
-                                cx.notify()
-                            }
+                            s.choose_scan(true);
+                            cx.notify();
                         }),
                     )
                     .kind(Kind::Folder);
-                let artwork = column()
-                    .items_center()
-                    .flex_1()
+                let drop_zone = row()
+                    .id("drop")
+                    .p_3()
+                    .gap_3()
+                    .rounded(px(14.))
+                    .bg(t.tint)
+                    .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(t.selection))
                     .child(
-                        img(self.illustrations.folder.clone())
-                            .w_full()
-                            .h(px(if compact { 156. } else { 246. }))
-                            .object_fit(ObjectFit::Contain),
-                    )
-                    .child(heading(15.).child("Drop files or folders here"));
-                let mut presets = column()
-                    .w(px(if compact { 276. } else { 326. }))
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(if compact { 30. } else { 38. }))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Scan files"),
+                        row()
+                            .justify_center()
+                            .w(px(if compact { 70. } else { 106. }))
+                            .h(px(if compact { 76. } else { 110. }))
+                            .child(icon("folder", if compact { 46. } else { 66. }, t.emphasis)),
                     )
                     .child(
-                        t.detail()
-                            .text_size(px(15.))
-                            .mb_4()
-                            .child("Check your device for malware with ClamAV."),
+                        column()
+                            .flex_1()
+                            .gap_3()
+                            .child(
+                                heading(if compact { 17. } else { 20. })
+                                    .child("Drop files or folders here"),
+                            )
+                            .child(row().gap_2().flex_wrap().child(files).child(folders)),
                     );
+                let mut presets = t.panel().overflow_hidden();
                 let count = self.settings.quick.len();
                 let drives = self.settings.drives.len();
-                for (title, detail, color, configured) in [
+                for (index, (title, detail, color, configured)) in [
                     (
                         "Quick scan",
                         format!(
@@ -462,7 +395,12 @@ impl Desktop {
                         t.accent,
                         count > 0,
                     ),
-                    ("Home scan", "Your entire home folder".into(), t.blue, true),
+                    (
+                        "Home scan",
+                        "Your entire home folder".into(),
+                        t.emphasis,
+                        true,
+                    ),
                     (
                         "Full system scan",
                         format!(
@@ -472,7 +410,13 @@ impl Desktop {
                         t.seafoam,
                         drives > 0,
                     ),
-                ] {
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if index > 0 {
+                        presets = presets.child(t.rule());
+                    }
                     let description = if configured {
                         detail
                     } else {
@@ -480,34 +424,22 @@ impl Desktop {
                     };
                     let selected = self.preset == title;
                     presets = presets.child(
-                        Button::new(title)
-                            .ghost()
-                            .w_full()
-                            .h(px(if compact { 56. } else { 64. }))
-                            .rounded(px(14.))
+                        t.list_button(title, cx)
+                            .h(px(if compact { 50. } else { 62. }))
                             .aria_selected(selected)
                             .when(selected, |d| d.bg(t.selection.opacity(0.65)))
                             .accessibility_label(format!("{title}, {description}"))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.preset = title;
                                 if !configured {
-                                    s.page = "Settings"
+                                    s.open_settings("Locations")
                                 }
                                 cx.notify()
                             }))
                             .child(
                                 row()
                                     .w_full()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .size(px(38.))
-                                            .rounded_full()
-                                            .bg(color.opacity(0.13))
-                                            .child(icon(title, 20., color)),
-                                    )
+                                    .child(icon(title, 21., color))
                                     .child(
                                         column()
                                             .flex_1()
@@ -536,33 +468,40 @@ impl Desktop {
                             ),
                     );
                 }
-                body =
-                    body.child(
-                        row()
-                            .id("drop")
-                            .rounded(px(22.))
-                            .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(t.selection))
-                            .gap(px(if compact { 8. } else { 24. }))
-                            .child(artwork)
-                            .child(presets.child(
-                                row().gap_2().mt_4().flex_wrap().child(files).child(folders),
-                            )),
-                    );
+                body = body
+                    .child(drop_zone)
+                    .child(heading(16.).mt_1().child("Scan presets"))
+                    .child(presets)
+                    .child(row().justify_end().child(self.preset_button(cx)));
             }
             "Notifications" => return self.notifications(t, cx),
             "Activity" => return self.activity(t, busy, compact, cx),
             "Quarantine" => match &self.quarantine {
-                Err(e) => body = body.child(e.to_string()),
+                Err(e) => {
+                    body = body.child(
+                        t.panel()
+                            .p_4()
+                            .gap_2()
+                            .child(heading(16.).child("Cannot open quarantine"))
+                            .child(t.detail().text_color(t.danger).child(e.clone()))
+                            .child(row().child(t.button(
+                                "Try again",
+                                cx.listener(|s, _, _, cx| {
+                                    s.quarantine = load_quarantine();
+                                    cx.notify()
+                                }),
+                            ))),
+                    )
+                }
                 Ok(items) => {
-                    body = body.child(quarantine_header(
-                        self.illustrations.lock.clone(),
-                        t,
-                        items,
-                        compact,
-                    ));
+                    body = body.child(quarantine_header(t, items, compact));
                     for item in items {
                         let id = item.id;
                         let item_panel = quarantine_details(t, item);
+                        if item.state != "Quarantined" {
+                            body=body.child(item_panel.child(t.rule()).child(t.detail().py_3().text_color(t.warning).child("Keep the stored copy and transfer record together for review. Restore and delete require a completed transfer.")));
+                            continue;
+                        }
                         let mut controls = row()
                             .justify_end()
                             .id(SharedString::from(format!("item-{id}")));
@@ -576,7 +515,7 @@ impl Desktop {
                                         "Restore"
                                     })
                                     .accessibility_label(format!("{action} {}", path.display()))
-                                    .rounded(px(18.))
+                                    .rounded(px(9.))
                                     .min_w(px(112.))
                                     .h(px(36.))
                                     .on_click(cx.listener(move |s, _, _, cx| {
@@ -627,83 +566,106 @@ impl Desktop {
                 }
             },
             _ => {
-                let login_enabled = login::enabled();
-                let registered = login_enabled.as_ref().is_ok_and(|enabled| *enabled);
-                let mut startup = row().justify_between().child(
-                    column()
-                        .flex_1()
-                        .gap_1()
-                        .child(heading(17.).child("Start at login"))
-                        .child(t.detail().child(match &login_enabled {
-                            Ok(true) => "On · Show the ClamAV icon when you sign in".into(),
-                            Ok(false) => "Off · Start ClamAV when you sign in".into(),
-                            Err(error) => error.to_string(),
-                        })),
-                );
-                if login_enabled.is_ok() {
-                    startup = startup.child(self.login_switch(registered, t, cx));
-                }
-                body = body.child(t.panel().p_4().child(startup));
-                body = body.child(self.automation_settings(t, cx));
-                body = body.child(
-                    t.panel().p_4().child(
-                        row()
-                            .justify_between()
-                            .flex_wrap()
-                            .child(heading(17.).child("Desktop session"))
-                            .child(t.button("Quit ClamAV UI", |_, _, cx| request_quit(cx))),
-                    ),
-                );
-                for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
-                    let paths = match group {
-                        "Exclusions" => &self.settings.excluded,
-                        "Full System drives" => &self.settings.drives,
-                        _ => &self.settings.quick,
-                    };
-                    let mut section = t.panel().p_4().id(group).gap_2().child(
-                        row()
-                            .justify_between()
-                            .child(heading(17.).child(group))
-                            .child(t.button(
-                                "Add folder…",
-                                cx.listener(move |s, _, _, cx| {
-                                    if let Some(p) = rfd::FileDialog::new().pick_folder()
-                                        && !s.group(group).contains(&p)
-                                    {
-                                        s.group(group).push(p);
-                                        s.save();
-                                        cx.notify()
-                                    }
-                                }),
-                            )),
-                    );
-                    if paths.is_empty() {
-                        section = section.child(t.detail().child(if group == "Exclusions" {
-                            "No exclusions"
-                        } else {
-                            "No locations selected"
-                        }))
-                    }
-                    for (i, p) in paths.iter().cloned().enumerate() {
-                        section = section.child(
-                            row()
-                                .id(("path", i))
-                                .child(icon("folder", 17., t.muted))
-                                .child(div().flex_1().min_w_0().child(p.display().to_string()))
-                                .child(
-                                    t.button(
-                                        "Remove",
-                                        cx.listener(move |s, _, _, cx| {
-                                            s.group(group).retain(|v| v != &p);
-                                            s.save();
-                                            cx.notify()
-                                        }),
-                                    )
-                                    .kind(Kind::Danger),
-                                ),
+                body = body.child(self.section_tabs(
+                    t,
+                    cx,
+                    &[
+                        ("General", "General"),
+                        ("Locations", "Locations"),
+                        ("Engine", "Scanner"),
+                        ("Rustinel", "Monitoring"),
+                    ],
+                ));
+                match self.settings_tab {
+                    "Rustinel" => return body.child(self.rustinel_paths(t, cx)),
+                    "General" => {
+                        let login_enabled = login::enabled();
+                        let registered = login_enabled.as_ref().is_ok_and(|enabled| *enabled);
+                        let mut startup = row().justify_between().child(
+                            column()
+                                .flex_1()
+                                .gap_1()
+                                .child(heading(17.).child("Start at login"))
+                                .child(t.detail().child(match &login_enabled {
+                                    Ok(true) => "On · Show the Harbor icon when you sign in".into(),
+                                    Ok(false) => "Off · Start Harbor when you sign in".into(),
+                                    Err(error) => error.to_string(),
+                                })),
                         );
+                        if login_enabled.is_ok() {
+                            startup = startup.child(self.login_switch(registered, t, cx));
+                        }
+                        body = body.child(t.panel().p_4().child(startup));
+                        body = body.child(self.automation_settings(t, cx));
+                        body = body.child(
+                            t.panel().p_4().child(
+                                row()
+                                    .justify_between()
+                                    .flex_wrap()
+                                    .child(heading(17.).child("Desktop session"))
+                                    .child(t.button("Quit Harbor", |_, _, cx| request_quit(cx))),
+                            ),
+                        );
+                        return body;
                     }
-                    body = body.child(section);
+                    "Locations" => {
+                        for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
+                            let paths = match group {
+                                "Exclusions" => &self.settings.excluded,
+                                "Full System drives" => &self.settings.drives,
+                                _ => &self.settings.quick,
+                            };
+                            let mut section = t.panel().p_4().id(group).gap_2().child(
+                                row()
+                                    .justify_between()
+                                    .child(heading(17.).child(group))
+                                    .child(t.button(
+                                        "Add folder…",
+                                        cx.listener(move |s, _, _, cx| {
+                                            if let Some(p) = rfd::FileDialog::new().pick_folder()
+                                                && !s.group(group).contains(&p)
+                                            {
+                                                s.group(group).push(p);
+                                                s.save();
+                                                cx.notify()
+                                            }
+                                        }),
+                                    )),
+                            );
+                            if paths.is_empty() {
+                                section =
+                                    section.child(t.detail().child(if group == "Exclusions" {
+                                        "No exclusions"
+                                    } else {
+                                        "No locations selected"
+                                    }))
+                            }
+                            for (i, p) in paths.iter().cloned().enumerate() {
+                                section = section.child(
+                                    row()
+                                        .id(("path", i))
+                                        .child(icon("folder", 17., t.muted))
+                                        .child(
+                                            t.detail()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(p.display().to_string()),
+                                        )
+                                        .child(t.button(
+                                            "Remove",
+                                            cx.listener(move |s, _, _, cx| {
+                                                s.group(group).retain(|v| v != &p);
+                                                s.save();
+                                                cx.notify()
+                                            }),
+                                        )),
+                                );
+                            }
+                            body = body.child(section);
+                        }
+                        return body;
+                    }
+                    _ => (),
                 }
                 let mut engine = t
                     .panel()
@@ -761,11 +723,13 @@ impl Desktop {
                 }
                 engine = engine.child(
                     row()
-                        .child(t.detail().flex_1().child(format!(
-                            "{} · {}",
-                            self.database.engine,
-                            self.database_tooltip()
-                        )))
+                        .child(
+                            column()
+                                .flex_1()
+                                .gap_1()
+                                .child(heading(14.).child(self.database.engine.clone()))
+                                .child(t.detail().child(self.database_tooltip())),
+                        )
                         .child(
                             t.button(
                                 if self.updating {
@@ -778,10 +742,7 @@ impl Desktop {
                             .when(self.updating, |button| button.kind(Kind::Loading)),
                         ),
                 );
-                body = body
-                    .child(engine)
-                    .child(self.engine_panel(t, cx))
-                    .child(self.rustinel_paths(t, cx));
+                body = body.child(engine).child(self.engine_panel(t, cx));
             }
         }
         body
@@ -796,7 +757,7 @@ impl Desktop {
 }
 fn confirm(message: &str) -> bool {
     rfd::MessageDialog::new()
-        .set_title("ClamAV")
+        .set_title("Harbor")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::OkCancel)
         .show()
@@ -807,216 +768,9 @@ impl Render for Desktop {
         let t = Palette::new(window);
         let compact = compact_layout(window);
         let busy = self.active.load(Ordering::Relaxed);
-        let show_scan =
-            matches!(self.page, "Overview" | "Scan") && !busy && self.schedule_editor.is_none();
-        let diameter = if window.viewport_size().height < px(580.) {
-            78.
-        } else {
-            100.
-        };
-        #[cfg(target_os = "macos")]
-        let floating = {
-            if show_scan {
-                glass::ScanWindow::sync(self, window, diameter, cx);
-            } else {
-                self.scan_window = None;
-            }
-            self.scan_window.is_some()
-        };
-        #[cfg(not(target_os = "macos"))]
-        let floating = false;
-        if !show_scan || floating {
-            self.footer_hovered = false;
-        }
-        let footer_height = if floating {
-            diameter / 2. + 16.
-        } else {
-            diameter + 32.
-        };
-        let short = window.viewport_size().height < px(630.);
-        let nav_height = if short {
-            30.
-        } else if window.viewport_size().height < px(710.) {
-            35.
-        } else {
-            40.
-        };
-        let compact_panel = compact
-            || short
-            || (self.page == "Overview"
-                && show_scan
-                && window.viewport_size().height - px(footer_height) < px(580.));
-        let mut nav = column()
-            .w(px(sidebar_width(compact)))
-            .h_full()
-            .when(self.glass_sidebar, |rail| {
-                rail.bg(t.rail.opacity(0.68))
-                    .px(px(if compact { 16. } else { 20. }))
-                    .pt(px(54.))
-                    .pb(px(if short { 10. } else { 32. }))
-            })
-            .when(!self.glass_sidebar, |rail| {
-                rail.bg(t.rail.opacity(0.80))
-                    .border_r_1()
-                    .border_color(t.ink.opacity(0.10))
-                    .px_3()
-                    .py_6()
-            })
-            .gap_1()
-            .child(
-                row()
-                    .px_2()
-                    .mb(px(if short { 6. } else { 24. }))
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(36.))
-                            .rounded(px(11.))
-                            .bg(rgb(0x1478d2))
-                            .child(icon("brand", 25., rgb(0xffffff))),
-                    )
-                    .child(heading(20.).child("ClamAV")),
-            );
-        for p in [
-            "Overview",
-            "Scan",
-            "Scheduled Scans",
-            "Activity",
-            "Notifications",
-            "Quarantine",
-            "Database",
-            "Protection",
-            "Rustinel",
-            "Settings",
-        ] {
-            let selected = self.page == p;
-            let count = if p == "Notifications" {
-                self.center.unread
-            } else if p == "Quarantine" {
-                self.quarantine.as_deref().map_or(0, isolated_count)
-            } else {
-                0
-            };
-            let color = if selected { t.accent } else { t.ink };
-            nav = nav.child(
-                Button::new(p)
-                    .ghost()
-                    .rounded(px(14.))
-                    .aria_selected(selected)
-                    .accessibility_label(if busy && p == "Scan" {
-                        "Scan in progress".to_owned()
-                    } else if p == "Notifications" && count > 0 {
-                        format!("Notifications, {count} unread")
-                    } else if count > 0 {
-                        format!("Quarantine, {count} isolated")
-                    } else {
-                        p.to_owned()
-                    })
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        if p == "Quarantine" {
-                            s.quarantine = load_quarantine();
-                        }
-                        if p == "Scheduled Scans" {
-                            s.reload_schedules();
-                        }
-                        s.page = p;
-                        s.rustinel.invalidate();
-                        cx.notify()
-                    }))
-                    .h(px(nav_height))
-                    .w_full()
-                    .text_color(color)
-                    .when(selected, |d| {
-                        d.bg(t.selection.opacity(0.85))
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .child(
-                        row()
-                            .w_full()
-                            .gap_3()
-                            .child(
-                                Badge::new()
-                                    .when(count > 0, |badge| badge.count(count).color(t.warning))
-                                    .when(busy && p == "Scan", |badge| badge.dot().color(t.accent))
-                                    .child(icon(p, 20., if selected { t.accent } else { t.muted })),
-                            )
-                            .child(div().text_size(px(15.)).child(
-                                if compact && p == "Notifications" {
-                                    "Alerts"
-                                } else if compact && p == "Scheduled Scans" {
-                                    "Schedules"
-                                } else {
-                                    p
-                                },
-                            )),
-                    ),
-            );
-        }
-        let (engine, summary) = self.signature_summary();
-        let (symbol, health) = if summary == "Up to date" {
-            ("verified", t.success)
-        } else {
-            ("warning", t.warning)
-        };
-        let entry = |symbol, color, title: &'static str, detail: Div| {
-            row()
-                .items_start()
-                .gap_2()
-                .child(div().mt(px(1.)).child(icon(symbol, 16., color)))
-                .child(
-                    column()
-                        .flex_1()
-                        .gap(px(2.))
-                        .child(heading(13.).child(title))
-                        .child(detail.text_size(px(12.))),
-                )
-        };
-        if window.viewport_size().height >= px(606.) {
-            nav = nav.child(div().flex_1()).child(
-                Button::new("sidebar-database")
-                    .ghost()
-                    .w_full()
-                    .h_auto()
-                    .p_0()
-                    .accessibility_label(format!("Database, {engine}, {summary}"))
-                    .tooltip(self.database_tooltip())
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.page = "Database";
-                        cx.notify()
-                    }))
-                    .child(
-                        column()
-                            .w_full()
-                            .text_color(t.ink)
-                            .rounded(px(16.))
-                            .bg(t.surface.opacity(0.72))
-                            .border_1()
-                            .border_color(t.ink.opacity(0.08))
-                            .px(px(if compact { 9. } else { 14. }))
-                            .py_3()
-                            .gap_2()
-                            .child(entry(
-                                "database",
-                                t.accent,
-                                "Local engine",
-                                t.detail().child(engine.to_owned()),
-                            ))
-                            .child(div().h(px(1.)).bg(t.ink.opacity(0.09)))
-                            .child(entry(
-                                symbol,
-                                health,
-                                "Signatures",
-                                t.detail()
-                                    .text_color(health)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(summary),
-                            )),
-                    ),
-            );
-        }
+        let short = window.viewport_size().height < px(610.);
+        let compact_panel = compact || short;
+        let nav = self.navigation(t, busy, compact, short, cx);
         div()
             .size_full()
             .flex()
@@ -1027,17 +781,17 @@ impl Render for Desktop {
                 div()
                     .flex()
                     .flex_col()
-                    .bg(linear_gradient(
-                        138.,
-                        linear_color_stop(t.paper, 0.),
-                        linear_color_stop(t.sky, 1.),
-                    ))
+                    .bg(t.paper)
                     .min_w_0()
                     .flex_1()
                     .h_full()
                     .child(
                         div()
-                            .id(self.page)
+                            .id(if self.page == "Settings" {
+                                SharedString::from(format!("settings-{}", self.settings_tab))
+                            } else {
+                                self.page.into()
+                            })
                             .min_h_0()
                             .flex_1()
                             .overflow_y_scroll()
@@ -1048,22 +802,13 @@ impl Render for Desktop {
                                     .px(px(if compact { 20. } else { 36. }))
                                     .py(px(if short { 12. } else { 22. }))
                                     .gap(px(if short { 6. } else { 14. }))
-                                    .when(show_scan && self.page == "Scan", |d| {
-                                        d.py_2()
-                                            .min_h(
-                                                window.viewport_size().height - px(footer_height),
-                                            )
-                                            .justify_center()
-                                    })
-                                    .when(self.page != "Scan" || busy, |d| {
-                                        d.child(heading(30.).child(Label::new(self.page)))
-                                    })
+                                    .child(self.page_heading(t, compact_panel, cx))
                                     .when(
                                         !self.schedules.error.is_empty()
                                             && self.page != "Scheduled Scans",
                                         |d| {
                                             d.child(t.detail().text_color(t.danger).child(
-                                                "Check Scheduled Scans for a configuration error.",
+                                                "Open Schedules to review a configuration error.",
                                             ))
                                         },
                                     )
@@ -1073,26 +818,24 @@ impl Render for Desktop {
                                                 .p_2()
                                                 .rounded_md()
                                                 .bg(t.tint)
-                                                .child(div().flex_1().child(self.notice.clone()))
                                                 .child(
-                                                    t.button(
-                                                        "Dismiss",
-                                                        cx.listener(|s, _, _, cx| {
-                                                            s.notice.clear();
-                                                            cx.notify()
-                                                        }),
-                                                    )
-                                                    .kind(Kind::Dismiss),
-                                                ),
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .child(self.notice.clone()),
+                                                )
+                                                .child(t.button(
+                                                    "Dismiss",
+                                                    cx.listener(|s, _, _, cx| {
+                                                        s.notice.clear();
+                                                        cx.notify()
+                                                    }),
+                                                )),
                                         )
                                     })
                                     .child(self.render_panel(t, busy, compact_panel, cx)),
                             ),
-                    )
-                    .when(floating, |d| d.pb(px(footer_height)))
-                    .when(show_scan && !floating, |d| {
-                        d.child(self.scan_footer(t, diameter, window, cx))
-                    }),
+                    ),
             )
             .children(self.schedule_dialog(t, window, cx))
             .on_drop(cx.listener(|s, p: &ExternalPaths, _, cx| {
@@ -1135,17 +878,13 @@ fn open_desktop(cx: &mut App, quit_on_error: bool) {
     }
     let desktop = session.desktop.clone();
     cx.global_mut::<DesktopSession>().opening = true;
-    #[cfg(target_os = "macos")]
-    let unified = glass::supported();
-    #[cfg(not(target_os = "macos"))]
-    let unified = false;
+    let unified = cfg!(target_os = "macos");
     let window = gpui_kit::open_window(
         WindowOptions {
-            window_background: WindowBackgroundAppearance::Blurred,
             titlebar: Some(TitlebarOptions {
                 appears_transparent: unified,
                 traffic_light_position: unified.then(|| point(px(26.), px(22.))),
-                title: Some("ClamAV UI".into()),
+                title: Some("Harbor".into()),
             }),
             window_min_size: Some(size(px(680.), px(480.))),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -1158,9 +897,7 @@ fn open_desktop(cx: &mut App, quit_on_error: bool) {
         cx,
         move |window, cx| {
             Palette::sync(window, cx);
-            #[cfg(target_os = "macos")]
-            desktop.update(cx, |desktop, cx| {
-                desktop.glass_sidebar = glass::install(window, cx);
+            desktop.update(cx, |_, cx| {
                 cx.observe_window_bounds(window, |_, _, cx| cx.notify())
                     .detach();
             });
@@ -1172,11 +909,6 @@ fn open_desktop(cx: &mut App, quit_on_error: bool) {
                 .detach();
             });
             window.on_window_should_close(cx, |_, cx| {
-                #[cfg(target_os = "macos")]
-                cx.global::<DesktopSession>()
-                    .desktop
-                    .clone()
-                    .update(cx, |desktop, _| desktop.scan_window = None);
                 if cx.global::<DesktopSession>().has_tray() {
                     return true;
                 }
@@ -1201,7 +933,7 @@ fn open_desktop(cx: &mut App, quit_on_error: bool) {
                     cx.activate(true);
                 }
                 Err(error) => {
-                    eprintln!("Could not open ClamAV: {error:#}");
+                    eprintln!("Could not open Harbor: {error:#}");
                     if quit_on_error {
                         cx.quit();
                     }
@@ -1232,7 +964,7 @@ fn request_quit(cx: &mut App) {
         cx.quit();
         return;
     }
-    if confirm("Cancel the active scan and quit? Activity results will be cleared.") {
+    if confirm("Cancel the active scan and quit? This session’s scan history will be cleared.") {
         desktop.update(cx, |desktop, cx| {
             desktop.quitting = true;
             desktop.cancel.store(true, Ordering::SeqCst);
@@ -1302,7 +1034,7 @@ fn tick_desktop(cx: &mut App) {
                 if desktop.active.load(Ordering::SeqCst) {
                     desktop.page = "Scan";
                 } else if desktop.settings.quick.is_empty() {
-                    desktop.page = "Settings";
+                    desktop.open_settings("Locations");
                     desktop.notice = "Add a Quick Scan folder before starting a scan.".into();
                 } else {
                     desktop.start("Quick scan", desktop.settings.quick.clone(), false);
@@ -1328,7 +1060,7 @@ fn main() {
         Ok(Some(instance)) => Some(instance),
         Ok(None) => return,
         Err(error) => {
-            eprintln!("Could not coordinate ClamAV UI launches: {error}");
+            eprintln!("Could not coordinate Harbor launches: {error}");
             None
         }
     };
@@ -1348,29 +1080,19 @@ fn main() {
         cx.bind_keys([KeyBinding::new(quit_key, QuitClamAv, None)]);
         cx.on_action(|_: &QuitClamAv, cx| request_quit(cx));
         #[cfg(target_os = "macos")]
-        cx.set_menus([
-            Menu::new("ClamAV UI").items([MenuItem::action("Quit ClamAV UI", QuitClamAv)])
-        ]);
-        let desktop = cx.new(|cx| {
+        cx.set_menus([Menu::new("Harbor").items([MenuItem::action("Quit Harbor", QuitClamAv)])]);
+        let desktop = cx.new(|_| {
             let (tx, rx) = mpsc::sync_channel(128);
             let (settings, notice) = match Settings::load() {
                 Ok(settings) => (settings, String::new()),
                 Err(error) => (Settings::default(), error.to_string()),
             };
             let schedules = automation::Schedules::open(&notice);
-            let page = if schedules.setup() {
-                "Scheduled Scans"
-            } else {
-                "Overview"
-            };
+            let page = "Overview";
             Desktop {
                 schedules,
                 schedule_editor: None,
-                illustrations: Illustrations::new(cx),
-                glass_sidebar: false,
-                footer_hovered: false,
-                #[cfg(target_os = "macos")]
-                scan_window: None,
+                settings_tab: "General",
                 #[cfg(any(target_os = "linux", test))]
                 on_access: Default::default(),
                 rustinel: Default::default(),
@@ -1399,7 +1121,7 @@ fn main() {
         let tray = match tray::Tray::new() {
             Ok(tray) => Some(tray),
             Err(error) => {
-                eprintln!("ClamAV tray unavailable: {error:#}");
+                eprintln!("Harbor tray unavailable: {error:#}");
                 None
             }
         };

@@ -78,7 +78,11 @@ impl Desktop {
         }
         if !self.quitting
             && !self.updating
-            && (self.diagnostics.checked.is_none() || matches!(self.page, "Database" | "Settings"))
+            && (self.diagnostics.checked.is_none()
+                || matches!(
+                    self.page,
+                    "Overview" | "Protection" | "Database" | "Settings"
+                ))
             && self
                 .diagnostics
                 .checked
@@ -92,6 +96,21 @@ impl Desktop {
 
     pub(super) fn invalidate_diagnostics(&mut self) {
         self.diagnostics = Diagnostics::default();
+    }
+
+    pub(super) fn engine_mode(&self) -> &'static str {
+        let Some(report) = &self.diagnostics.report else {
+            return "Checking scanner…";
+        };
+        if !self.settings.standalone && report.active.is_some() {
+            "Local daemon"
+        } else if report.disk.is_none() {
+            "Scanner unavailable"
+        } else if self.settings.standalone {
+            "Standalone clamscan"
+        } else {
+            "Daemon unreachable · clamscan fallback"
+        }
     }
 
     pub(super) fn service_panel(&self, t: Palette, cx: &Context<Self>) -> Div {
@@ -311,14 +330,14 @@ impl Desktop {
                     .child(heading(14.).flex_1().child(label))
                     .child(
                         t.button(
-                            if on { "On" } else { "Off" },
+                            label,
                             cx.listener(move |s, _, _, cx| {
                                 toggle(&mut s.settings.engine);
                                 s.save();
                                 cx.notify()
                             }),
                         )
-                        .when(on, |b| b.kind(Kind::Primary)),
+                        .kind(Kind::Switch(on)),
                     ),
             )
         }

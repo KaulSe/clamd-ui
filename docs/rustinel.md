@@ -9,11 +9,11 @@ The current integration targets the [managed layout](https://github.com/Karib0u/
 | Configuration | `/Library/Application Support/Rustinel/config.toml` | `/etc/rustinel/config.toml` |
 | Logs | `/Library/Logs/Rustinel` | `/var/log/rustinel` |
 
-The GUI tracks the service and log access separately. It reads a maximum of 512 KiB per alert file and refreshes the Rustinel page approximately every four seconds. The summary refreshes every 15 seconds. The feed is a recent sample, not a complete audit trail. The service owns alert retention and processing. The app never sends alerts to ClamAV quarantine.
+The GUI tracks the service and log access separately. It reads a maximum of 512 KiB per alert file and refreshes **Protection → Endpoint monitoring** approximately every four seconds. The summary refreshes every 15 seconds. The feed is a recent sample, not a complete audit trail. The service owns alert retention and processing. The app never sends alerts to ClamAV quarantine.
 
 ## macOS bundle ownership
 
-Rustinel 1.13.1 managed setup can leave files inside the signed app owned by the account that downloaded it. ClamAV UI requires a root-owned executable for service control. With the current helper installed, open **Rustinel → Repair ownership…** and approve the repair. The helper verifies the vendor signature, builds a temporary package from the installed bundle and lets macOS Installer apply system ownership. It checks the signature and ownership again afterward.
+Rustinel 1.13.1 managed setup can leave files inside the signed app owned by the account that downloaded it. Harbor requires a root-owned executable for service control. With the current helper installed, open **Protection → Endpoint monitoring → Repair ownership…** and approve the repair. The helper verifies the vendor signature, builds a temporary package from the installed bundle and lets macOS Installer apply system ownership. It checks the signature and ownership again afterward.
 
 The repair targets `/Library/Rustinel/Rustinel.app`. Review Full Disk Access for that app in System Settings before starting the service. For a signature or layout error, use Rustinel’s official setup and refresh its status.
 
@@ -29,8 +29,8 @@ To revoke access, an administrator should remove the account from the dedicated 
 
 Run formatting, workspace Clippy, locked tests and `scripts/package.sh`. Record the Rustinel version, OS version and results for each packaged build. Use disposable systems for changes to service state and response.
 
-1. With Rustinel absent, check both sidebar entries and the Protection shortcut. Exercise ClamAV scans, schedules, history, quarantine and tray. Confirm the Linux ClamOnAcc controls still work. Check compact and full windows in light and dark mode.
-2. With a managed installation, compare status with the CLI. Change the service externally. Verify both pages refresh and cancellation leaves settings unchanged. Test a missing authorization agent, untrusted paths and unavailable telemetry. On macOS test with and without Rustinel Full Disk Access.
+1. With Rustinel absent, check that Home leads with scans and schedules and that **Protection → Endpoint monitoring** offers setup. Exercise ClamAV scans, schedules, history, quarantine and tray. Confirm the Linux ClamOnAcc controls still work. Check compact and full windows in light and dark mode.
+2. With a managed installation, compare status with the CLI. Change the service externally. Verify Home and Protection refresh and cancellation leaves settings unchanged. Test a missing authorization agent, untrusted paths and unavailable telemetry. On macOS test with and without Rustinel Full Disk Access.
 3. Check access before and after **Enable Alert Access**, including a new login and rotation. Confirm the account cannot change rules, configuration or logs. Test a stopped service, a conflicting integration group and a failed restart. Verify recovery.
 4. Use synthetic records to check severity, rule, time and activity. Confirm partial, malformed and truncated logs never produce a false clean result. Test an existing response policy and concurrent edits. Confirm that thresholds and exclusions survive and dry run is restored when termination is disabled. Verify any actual termination only with a disposable test process in an isolated system.
 

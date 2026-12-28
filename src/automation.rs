@@ -13,40 +13,51 @@ pub(super) const DAYS: [&str; 7] = [
 
 impl Desktop {
     pub(super) fn automation_settings(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let floating = self.settings.floating_alerts;
+        let results = self.settings.notifications;
+        let floats = t
+            .button(
+                "Floating finding alerts",
+                cx.listener(move |s, _, _, cx| {
+                    s.settings.floating_alerts = !floating;
+                    s.save();
+                    cx.notify();
+                }),
+            )
+            .kind(Kind::Switch(floating));
+        let summaries = t
+            .button(
+                "Scan result notifications",
+                cx.listener(move |s, _, _, cx| {
+                    s.settings.notifications = !results;
+                    if s.settings.notifications {
+                        request_permission();
+                    }
+                    s.save();
+                    cx.notify();
+                }),
+            )
+            .kind(Kind::Switch(results));
+        let float_hint = "Show file names and monitoring alerts in a corner of the screen, even when the window is closed.";
+        let summary_hint = "Send a desktop notification when a scan ends. Floating alerts replace this summary when a scan finds threats.";
         t.panel()
             .p_4()
             .gap_3()
             .child(heading(17.).child("Notifications"))
-            .child(row().flex_wrap().child(heading(14.).child("Floating finding alerts")).child(div().flex_1())
-                .child(t.button("Preview",cx.listener(|s,_,_,_| s.alerts.preview())))
-                .child(t.button(if self.settings.floating_alerts {"Disable alerts"} else {"Enable alerts"},
-                    cx.listener(|s,_,_,cx| {
-                        s.settings.floating_alerts = !s.settings.floating_alerts;
-                        s.save();
-                        cx.notify();
-                    }))))
-            .child(t.detail().whitespace_normal().child("Show file names and readable Rustinel alerts in the bottom right, even when minimized. These popups appear outside Notification Center while ClamAV UI is running."))
+            .child(
+                row()
+                    .child(heading(14.).flex_1().child("Floating finding alerts"))
+                    .child(t.button("Preview", cx.listener(|s, _, _, _| s.alerts.preview())))
+                    .child(floats),
+            )
+            .child(t.detail().child(float_hint))
             .child(t.rule())
             .child(
                 row()
-                    .justify_between()
-                    .child(heading(14.).child("Scan result notifications"))
-                    .child(t.button(
-                        if self.settings.notifications {
-                            "Disable notifications"
-                        } else {
-                            "Enable notifications"
-                        },
-                        cx.listener(|s, _, _, cx| {
-                            s.settings.notifications = !s.settings.notifications;
-                            if s.settings.notifications {
-                                request_permission();
-                            }
-                            s.save();
-                            cx.notify();
-                        }),
-                    )),
+                    .child(heading(14.).flex_1().child("Scan result notifications"))
+                    .child(summaries),
             )
+            .child(t.detail().child(summary_hint))
     }
 }
 
@@ -74,7 +85,7 @@ fn deliver(title: &str, body: &str) {
     let body = body.to_owned();
     std::thread::spawn(move || {
         if let Err(error) = std::process::Command::new("notify-send")
-            .args(["--app-name=ClamAV UI", "--", &title, &body])
+            .args(["--app-name=Harbor", "--", &title, &body])
             .status()
             .and_then(|status| {
                 if status.success() {
@@ -201,6 +212,26 @@ impl Schedules {
         }
         s
     }
+    pub(super) fn next_run(&self) -> String {
+        if !self.error.is_empty() {
+            return "Check configuration".into();
+        }
+        let Some(store) = &self.store else {
+            return "Unavailable".into();
+        };
+        let next = store
+            .config
+            .scans
+            .iter()
+            .filter(|j| j.enabled)
+            .filter_map(|j| Some((store.state.records.get(&j.id)?.due?, j.title())))
+            .min();
+        match next {
+            Some((due, name)) if due <= Local::now().timestamp() => format!("{name} · Waiting"),
+            Some((due, name)) => format!("{name} · {}", scheduled_scans::stamp(due)),
+            None => "Set up a schedule".into(),
+        }
+    }
     pub fn setup(&self) -> bool {
         self.store.as_ref().is_some_and(|s| s.state.setup)
     }
@@ -271,9 +302,6 @@ impl Schedules {
                 self.error = format!("{e:#}")
             }
         }
-    }
-    pub fn running_job(&self) -> bool {
-        self.running.is_some()
     }
     pub fn automatic(&self) -> bool {
         self.running.as_ref().is_some_and(|id| {
