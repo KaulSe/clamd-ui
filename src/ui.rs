@@ -42,7 +42,7 @@ impl AssetSource for Icons {
     fn load(&self, name: &str) -> Result<Option<Cow<'static, [u8]>>> {
         let path = match name {
             "startup" => "M12 2v10 M6 5a9 9 0 1 0 12 0",
-            "Overview" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z",
+            "Overview" | "On-Access" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z",
             "down" => "M5 9l7 7 7-7",
             "document" => "M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4",
             "forward" => "M9 5l7 7-7 7",

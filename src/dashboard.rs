@@ -322,15 +322,18 @@ impl Desktop {
             Some(hours) => format!("Published {hours} hours ago"),
             None => "ClamAV did not report a publication date.".into(),
         };
-        dashboard(
-            compact,
-            headline,
-            subtitle,
-            t,
-            img(self.illustrations.database.clone()).size(px(diameter)),
-            Some(actions),
-            details,
-        )
+        column()
+            .gap_3()
+            .child(dashboard(
+                compact,
+                headline,
+                subtitle,
+                t,
+                img(self.illustrations.database.clone()).size(px(diameter)),
+                Some(actions),
+                details,
+            ))
+            .child(self.service_panel(t, cx))
     }
 
     pub(super) fn current_scan(&self, t: Palette, compact: bool, cx: &mut Context<Self>) -> Div {

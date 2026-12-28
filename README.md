@@ -49,6 +49,18 @@ Turn on **Start at login** in Overview or Settings to start ClamAV in the backgr
 
 On Linux, the desktop needs a StatusNotifierItem host, such as KDE Plasma's system tray or GNOME with an AppIndicator extension. If the tray is unavailable, ClamAV opens its window at login and exits when you close the last window.
 
+## Scan engine and signatures
+
+**Settings → Scan engine** shows the local configuration reported by `clamconf`. The app uses the discovered Unix socket on first setup. It sends a bounded number of requests through one `clamd` session per scan. If the daemon cannot open files you can read, choose **Pass file descriptors**. Only use this with a trusted socket because the receiving process gains read access to those files.
+
+Choose **Always use clamscan** to run standalone. This mode also runs when the daemon is unavailable at startup of a scan. The app builds a private temporary file list before launching one scanner process. Standalone controls in `settings.yaml` cover archive scanning, potentially unwanted applications, encrypted files, multiple matches, official databases and scan limits. Daemon settings remain under the control of `clamd.conf`.
+
+**Activity** reports exceeded limits as coverage warnings. Standalone scans request limit alerts automatically. If the app cannot verify that `AlertExceedsMax` is enabled for your daemon, it warns that some content may go unchecked. Enable `AlertExceedsMax yes` in the daemon configuration and restart the service to get explicit alerts.
+
+**Database** compares the active daemon revision with the version reported by `clamscan --version`. Check the database directories if you use multiple ClamAV installations. **Inspect signatures** runs `sigtool --info` on local signature archives. The app checks for a running FreshClam process before starting an update. After a successful update it defers to `NotifyClamd` when configured, or requests a reload for a matching daemon if revisions differ. **Reload daemon** requests a signature reload. Refresh to confirm the new revision.
+
+On Linux, **On-Access** shows ClamOnAcc settings and offers start and stop controls for supported systemd units. These actions require system authorization and leave boot preferences unchanged. ClamOnAcc needs fanotify and a running daemon. Review copied folder directives and exclude the daemon account before applying them in `clamd.conf`. The app does not edit system configuration files.
+
 ## Scheduled scans
 
 Open **Scheduled Scans** to manage Quick Scan, JavaScript and Python packages, and custom folder scans. On a fresh installation, choose which package scans to enable or click **Skip**. The first interval starts when you enable a schedule. Package presets start unchecked and suggest six hours. **New folder scan** opens a dialog to create a disabled schedule with a 24-hour interval.

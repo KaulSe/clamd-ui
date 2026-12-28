@@ -20,8 +20,11 @@ pub struct Settings {
     pub scanner: PathBuf,
     pub updater: PathBuf,
     pub notifications: bool,
+    pub standalone: bool,
+    pub fdpass: bool,
+    pub engine: Engine,
 }
-fn binary(name: &str) -> PathBuf {
+pub(crate) fn binary(name: &str) -> PathBuf {
     [
         "/opt/homebrew/bin",
         "/usr/local/clamav/bin",
@@ -60,6 +63,9 @@ impl Default for Settings {
             scanner: binary("clamscan"),
             updater: binary("freshclam"),
             notifications: false,
+            standalone: false,
+            fdpass: false,
+            engine: Engine::default(),
         }
     }
 }
@@ -92,9 +98,21 @@ impl Settings {
     fn load_from(dir: &Path) -> Result<Self> {
         let path = dir.join(SETTINGS_FILE);
         let Some(raw) = read_optional(&path)? else {
-            return Ok(Self::default());
+            let mut settings = Self::default();
+            if let Some(socket) = crate::native::Config::discover().socket() {
+                settings.socket = socket.to_owned();
+            }
+            return Ok(settings);
         };
-        serde_yaml_ng::from_str(&raw).context("Invalid settings.yaml")
+        let settings: Self = serde_yaml_ng::from_str(&raw).context("Invalid settings.yaml")?;
+        let engine = &settings.engine;
+        anyhow::ensure!(
+            engine.max_file_mb > 0
+                && engine.max_scan_mb >= engine.max_file_mb
+                && engine.recursion > 0,
+            "Invalid settings.yaml. Engine limits must be positive and max_scan_mb must be at least max_file_mb."
+        );
+        Ok(settings)
     }
 
     pub fn save(&self) -> Result<()> {
@@ -133,4 +151,54 @@ fn default_drives() -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct Engine {
+    pub detect_pua: bool,
+    pub encrypted_archives: bool,
+    pub encrypted_documents: bool,
+    pub all_match: bool,
+    pub archives: bool,
+    pub official_only: bool,
+    pub max_file_mb: u32,
+    pub max_scan_mb: u32,
+    pub recursion: u32,
+}
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            detect_pua: false,
+            encrypted_archives: false,
+            encrypted_documents: false,
+            all_match: false,
+            archives: true,
+            official_only: false,
+            max_file_mb: 100,
+            max_scan_mb: 400,
+            recursion: 17,
+        }
+    }
+}
+impl Engine {
+    pub fn arguments(&self) -> Vec<String> {
+        let mut args = vec![
+            "--alert-exceeds-max=yes".into(),
+            format!("--max-filesize={}M", self.max_file_mb),
+            format!("--max-scansize={}M", self.max_scan_mb),
+            format!("--max-recursion={}", self.recursion),
+        ];
+        for (flag, value) in [
+            ("detect-pua", self.detect_pua),
+            ("alert-encrypted-archive", self.encrypted_archives),
+            ("alert-encrypted-doc", self.encrypted_documents),
+            ("allmatch", self.all_match),
+            ("scan-archive", self.archives),
+            ("official-db-only", self.official_only),
+        ] {
+            args.push(format!("--{flag}={}", if value { "yes" } else { "no" }))
+        }
+        args
+    }
 }

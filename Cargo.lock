@@ -975,6 +975,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "directories",
+ "libc",
  "rusqlite",
  "serde",
  "serde_yaml_ng",

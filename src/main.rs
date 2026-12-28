@@ -26,11 +26,14 @@ use vault::Vault;
 mod activity;
 mod controls;
 mod dashboard;
+mod engine;
 #[cfg(target_os = "macos")]
 mod glass;
 use controls::Kind;
 mod automation;
 mod login;
+#[cfg(any(target_os = "linux", test))]
+mod on_access;
 mod scheduled_scans;
 mod tray;
 mod ui;
@@ -81,6 +84,9 @@ struct Desktop {
     tx: mpsc::SyncSender<Event>,
     rx: mpsc::Receiver<Event>,
     notice: String,
+    #[cfg(any(target_os = "linux", test))]
+    on_access: on_access::OnAccess,
+    diagnostics: engine::Diagnostics,
     database: scan::DatabaseInfo,
     updating: bool,
     quitting: bool,
@@ -133,7 +139,7 @@ impl Desktop {
             let Ok(e) = self.rx.try_recv() else { break };
             if let Event::Notice(n) = e {
                 self.updating = false;
-                self.database = scan::DatabaseInfo::load(&self.settings);
+                self.invalidate_diagnostics();
                 self.notice = n;
                 continue;
             }
@@ -366,6 +372,8 @@ impl Desktop {
         let mut body = column().gap_3();
         match self.page {
             "Scheduled Scans" => return self.schedule_page(t, cx),
+            #[cfg(any(target_os = "linux", test))]
+            "On-Access" => return self.on_access_page(t, cx),
             "Database" => return self.database_page(t, compact, cx),
             "Overview" => return self.overview(t, busy, compact, cx),
             "Scan" if busy => return self.current_scan(t, compact, cx),
@@ -692,7 +700,7 @@ impl Desktop {
                                             _ => s.settings.updater = p,
                                         };
                                         s.save();
-                                        s.database = scan::DatabaseInfo::load(&s.settings);
+                                        s.invalidate_diagnostics();
                                         cx.notify()
                                     }
                                 }),
@@ -718,7 +726,7 @@ impl Desktop {
                             .when(self.updating, |button| button.kind(Kind::Loading)),
                         ),
                 );
-                body = body.child(engine);
+                body = body.child(engine).child(self.engine_panel(t, cx));
             }
         }
         body
@@ -817,6 +825,8 @@ impl Render for Desktop {
             "Activity",
             "Quarantine",
             "Database",
+            #[cfg(target_os = "linux")]
+            "On-Access",
             "Settings",
         ] {
             let selected = self.page == p;
@@ -1163,6 +1173,9 @@ fn tick_desktop(cx: &mut App) {
     let desktop = cx.global::<DesktopSession>().desktop.clone();
     let ready_to_quit = desktop.update(cx, |desktop, cx| {
         let refresh = desktop.active.load(Ordering::Relaxed) || desktop.updating;
+        #[cfg(any(target_os = "linux", test))]
+        let refresh = desktop.poll_on_access() || refresh;
+        let refresh = desktop.poll_engine() || refresh;
         desktop.poll();
         if desktop.run_due_scan() || refresh {
             cx.notify();
@@ -1243,7 +1256,10 @@ fn main() {
                 footer_hovered: false,
                 #[cfg(target_os = "macos")]
                 scan_window: None,
-                database: scan::DatabaseInfo::load(&settings),
+                #[cfg(any(target_os = "linux", test))]
+                on_access: Default::default(),
+                diagnostics: Default::default(),
+                database: scan::DatabaseInfo::parse("Checking ClamAV…"),
                 settings,
                 page,
                 preset: "Quick scan",
