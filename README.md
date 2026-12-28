@@ -15,12 +15,9 @@ Harbor brings ClamAV file scans and optional Rustinel monitoring into one native
 
 **ClamAV works on its own.** You can use manual and scheduled scans, update signatures and manage quarantine without installing Rustinel. The executable, Homebrew cask, release filenames and existing data locations keep their original names.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img src="docs/screenshots/overview-light.png" width="940" alt="Harbor Home with Quick Scan, scheduling, scan history and signature status.">
-</picture>
+<img src="docs/screenshots/overview-light.png" width="940" alt="Harbor Home with Quick Scan, scheduling, scan history and signature status.">
 
-[See Harbor in light and dark mode](#screenshots)
+[See more Harbor screenshots](#screenshots)
 
 ## Get started
 
@@ -174,64 +171,43 @@ Quick Scan uses the folders configured in Settings. Full System scans stay on th
 
 ## Screenshots
 
-These captures show Harbor on macOS with test profiles and simulated findings. The first seven examples follow your preferred color scheme.
+These macOS screenshots show Harbor in light mode with sample data.
 
 ### Scan
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scan-dark.png">
-  <img src="docs/screenshots/scan-light.png" width="940" alt="Scan presets and a drop area for files and folders.">
-</picture>
+<img src="docs/screenshots/scan-light.png" width="940" alt="Scan presets and a drop area for files and folders.">
 
 ### Schedules
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/schedules-dark.png">
-  <img src="docs/screenshots/schedules-light.png" width="940" alt="Quick Scan and optional JavaScript and Python package schedules.">
-</picture>
+<img src="docs/screenshots/schedules-light.png" width="940" alt="Quick Scan and optional JavaScript and Python package schedules.">
 
 ### Protection
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/protection-dark.png">
-  <img src="docs/screenshots/protection.png" width="940" alt="ClamAV file scanning and optional endpoint monitoring.">
-</picture>
+<img src="docs/screenshots/protection.png" width="940" alt="ClamAV file scanning and optional endpoint monitoring.">
 
 ### Monitoring
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rustinel-dark.png">
-  <img src="docs/screenshots/rustinel.png" width="940" alt="Setup options for a separately installed Rustinel service.">
-</picture>
+<img src="docs/screenshots/rustinel.png" width="940" alt="Setup options for a separately installed Rustinel service.">
 
 ### Signatures
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/database-dark.png">
-  <img src="docs/screenshots/database-light.png" width="940" alt="ClamAV engine, signature version and updates.">
-</picture>
+<img src="docs/screenshots/database-light.png" width="940" alt="ClamAV engine, signature version and updates.">
 
 ### Scan in progress
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/running-dark.png">
-  <img src="docs/screenshots/running-light.png" width="940" alt="Progress, pause and stop controls and the current folder.">
-</picture>
+<img src="docs/screenshots/running-light.png" width="940" alt="Progress, pause and stop controls and the current folder.">
 
 ### Settings
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-  <img src="docs/screenshots/settings-light.png" width="940" alt="Start at login and notification preferences.">
-</picture>
+<img src="docs/screenshots/settings-light.png" width="940" alt="Start at login and notification preferences.">
 
 ### Findings and quarantine
 
 <img src="docs/screenshots/findings.png" width="940" alt="Findings sorted by severity with unread indicators, filters and bulk selection.">
 
-<img src="docs/screenshots/activity-dark.png" width="940" alt="Scan history showing a detection and the action taken.">
+<img src="docs/screenshots/activity-light.png" width="940" alt="Scan history showing a detection and the action taken.">
 
-<img src="docs/screenshots/quarantine-dark.png" width="680" alt="Quarantine in a compact window showing an isolated file and a separate incomplete transfer.">
+<img src="docs/screenshots/quarantine-light.png" width="940" alt="Quarantine showing an isolated file and a separate incomplete transfer.">
 
 ## Build and test
 
