@@ -163,18 +163,24 @@ impl History {
             .collect::<rusqlite::Result<_>>()?;
         Ok((count, rows))
     }
-    pub fn ingest(&mut self) -> Result<Batch> {
-        self.read_logs(Path::new(rustinel::LOGS))
+    pub fn ingest(&mut self, installation: &rustinel::Installation) -> Result<Batch> {
+        self.read_logs(&installation.logs, &installation.alert_name)
     }
-    fn read_logs(&mut self, dir: &Path) -> Result<Batch> {
+    fn read_logs(&mut self, dir: &Path, base: &str) -> Result<Batch> {
+        // Keep the original marker for existing managed histories.
+        let source = if dir == Path::new(rustinel::LOGS) && base == "alerts.json" {
+            "initialized".to_owned()
+        } else {
+            format!("source:{:x?}:{base}", dir.as_os_str().as_bytes())
+        };
         let mut paths = Vec::new();
         let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // A service installed after startup may create its first file between polls.
                 self.0.execute(
-                    "INSERT OR IGNORE INTO offsets(file,pos) VALUES('initialized',0)",
-                    [],
+                    "INSERT OR IGNORE INTO offsets(file,pos) VALUES(?,0)",
+                    [&source],
                 )?;
                 return Ok(Batch::default());
             }
@@ -182,7 +188,7 @@ impl History {
         };
         for entry in entries {
             let e = entry?;
-            if rustinel::log_name(&e.file_name().to_string_lossy(), "alerts.json") {
+            if rustinel::log_name(&e.file_name().to_string_lossy(), base) {
                 paths.push(e.path());
             }
         }
@@ -192,8 +198,8 @@ impl History {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // First connection starts at EOF. Every subsequent connection resumes, even after quit.
         let baseline = tx.execute(
-            "INSERT OR IGNORE INTO offsets(file,pos) VALUES('initialized',0)",
-            [],
+            "INSERT OR IGNORE INTO offsets(file,pos) VALUES(?,0)",
+            [&source],
         )? == 1;
         let mut batch = Batch::default();
         let mut budget = 4 * 1024 * 1024;
@@ -205,19 +211,20 @@ impl History {
             let m = file.metadata()?;
             ensure!(m.is_file(), "Invalid Rustinel alert file");
             let key = format!("{}:{}:{:?}", m.dev(), m.ino(), m.created().ok());
-            let (mut pos, anchor) = tx
+            let previous = tx
                 .query_row("SELECT pos,anchor FROM offsets WHERE file=?", [&key], |r| {
                     Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))
                 })
-                .optional()?
-                .unwrap_or_default();
-            if baseline {
+                .optional()?;
+            let new_source_file = baseline && previous.is_none();
+            let (mut pos, anchor) = previous.unwrap_or_default();
+            if new_source_file {
                 // Do not discard a record still being written when first connected.
                 pos = last_complete_line(&mut file, m.len())?;
             } else if pos > m.len() || anchor != checkpoint(&mut file, pos)? {
                 pos = 0;
             }
-            if !baseline && pos == m.len() {
+            if !new_source_file && pos == m.len() {
                 continue;
             }
             file.seek(SeekFrom::Start(pos))?;
@@ -226,7 +233,7 @@ impl History {
             let mut insert = tx.prepare_cached(
                 "INSERT INTO events(time,source,level,title,subject) VALUES(?,1,?,?,?)",
             )?;
-            while !baseline && pos < m.len() {
+            while !new_source_file && pos < m.len() {
                 line.clear();
                 let n = reader
                     .by_ref()
@@ -331,15 +338,15 @@ mod tests {
         writeln!(f, "{}", event(99999))?;
         write!(f, "{}", event(0))?;
         let mut h = History::at(&dir)?;
-        assert_eq!(h.read_logs(d.path())?.count, 0);
+        assert_eq!(h.read_logs(d.path(), "alerts.json")?.count, 0);
         writeln!(f)?;
         for i in 1..399 {
             writeln!(f, "{}", event(i))?;
         }
         write!(f, "{}", event(399))?;
-        let b = h.read_logs(d.path())?;
+        let b = h.read_logs(d.path(), "alerts.json")?;
         assert_eq!((b.count, b.highest), (399, 5));
-        assert_eq!(h.read_logs(d.path())?.count, 0);
+        assert_eq!(h.read_logs(d.path(), "alerts.json")?.count, 0);
         drop(h);
         writeln!(f)?;
         fs::rename(&p, d.path().join("alerts.json.2026-01-15"))?;
@@ -354,7 +361,7 @@ mod tests {
         )?;
         writeln!(f, "invalid")?;
         let mut h = History::at(&dir)?;
-        let b = h.read_logs(d.path())?;
+        let b = h.read_logs(d.path(), "alerts.json")?;
         assert_eq!((b.count, b.skipped), (201, 1));
         let hash = [3u8; 32];
         let paths: Vec<_> = (0..400)
@@ -390,7 +397,7 @@ mod tests {
         drop(h);
         let mut h = History::at(&dir)?;
         assert_eq!(h.unread()?, 540);
-        assert_eq!(h.read_logs(d.path())?.count, 0);
+        assert_eq!(h.read_logs(d.path(), "alerts.json")?.count, 0);
         assert!(h.all(&filter)?.is_empty());
         assert_eq!(
             h.page(
@@ -409,15 +416,37 @@ mod tests {
     }
 
     #[test]
+    fn custom_log_source_baselines_once_and_resumes_after_switching() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let logs = d.path().join("custom");
+        fs::create_dir(&logs)?;
+        let file = logs.join("events.ndjson.2026-01-15");
+        let mut f = File::create(&file)?;
+        writeln!(f, "{}", event(0))?;
+        let mut history = History::at(&d.path().join("db"))?;
+        history.read_logs(d.path(), "alerts.json")?;
+        assert_eq!(history.read_logs(&logs, "events.ndjson")?.count, 0);
+        writeln!(f, "{}", event(1))?;
+        assert_eq!(history.read_logs(&logs, "events.ndjson")?.count, 1);
+        history.read_logs(d.path(), "alerts.json")?;
+        drop(history);
+        writeln!(f, "{}", event(2))?;
+        let mut history = History::at(&d.path().join("db"))?;
+        assert_eq!(history.read_logs(&logs, "events.ndjson")?.count, 1);
+        assert_eq!(history.unread()?, 2);
+        Ok(())
+    }
+
+    #[test]
     fn first_file_created_between_polls() -> Result<()> {
         let d = tempfile::tempdir()?;
         let logs = d.path().join("logs");
         let mut h = History::at(&d.path().join("db"))?;
-        assert_eq!(h.read_logs(&logs)?.count, 0);
+        assert_eq!(h.read_logs(&logs, "alerts.json")?.count, 0);
         fs::create_dir(&logs)?;
         fs::write(logs.join("alerts.json"), format!("{}\n", event(1)))?;
-        assert_eq!(h.read_logs(&logs)?.count, 1);
-        assert_eq!(h.read_logs(&logs)?.count, 0);
+        assert_eq!(h.read_logs(&logs, "alerts.json")?.count, 1);
+        assert_eq!(h.read_logs(&logs, "alerts.json")?.count, 0);
         Ok(())
     }
 
@@ -425,7 +454,7 @@ mod tests {
     fn replay_after_failed_commit_and_large_batch() -> Result<()> {
         let d = tempfile::tempdir()?;
         let mut h = History::at(&d.path().join("db"))?;
-        h.read_logs(d.path())?;
+        h.read_logs(d.path(), "alerts.json")?;
         let p = d.path().join("alerts.json");
         let mut file = File::create(&p)?;
         for i in 0..700 {
@@ -434,15 +463,15 @@ mod tests {
         h.0.execute_batch(
             "CREATE TRIGGER fail BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'full'); END;",
         )?;
-        assert!(h.read_logs(d.path()).is_err());
+        assert!(h.read_logs(d.path(), "alerts.json").is_err());
         assert_eq!(h.unread()?, 0);
         h.0.execute_batch("DROP TRIGGER fail;")?;
-        let b = h.read_logs(d.path())?;
+        let b = h.read_logs(d.path(), "alerts.json")?;
         assert!(b.more);
-        assert_eq!(b.count + h.read_logs(d.path())?.count, 700);
+        assert_eq!(b.count + h.read_logs(d.path(), "alerts.json")?.count, 700);
         assert_eq!(h.unread()?, 700);
         fs::write(&p, format!("{}\n", event(701)))?;
-        assert_eq!(h.read_logs(d.path())?.count, 1);
+        assert_eq!(h.read_logs(d.path(), "alerts.json")?.count, 1);
         assert_eq!(h.unread()?, 701);
         Ok(())
     }

@@ -1,10 +1,10 @@
-//! Local, managed Rustinel services. Never execute a binary discovered on PATH.
+//! Rustinel discovery and managed service controls. Discovered binaries are display only.
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -26,6 +26,158 @@ mod paths {
     pub const HELPER: &str = "/Library/PrivilegedHelperTools/clamd-ui-rustinel";
 }
 pub use paths::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Locations {
+    pub installation: Option<PathBuf>,
+    pub config: Option<PathBuf>,
+    pub logs: Option<PathBuf>,
+}
+
+pub struct Installation {
+    pub binary: PathBuf,
+    pub config: PathBuf,
+    pub logs: PathBuf,
+    pub alert_name: String,
+    pub managed: bool,
+}
+
+impl Locations {
+    pub fn discover(&self) -> Result<Installation> {
+        self.resolve(
+            &crate::settings::home(),
+            std::env::var_os("PATH").as_deref(),
+        )
+    }
+
+    fn resolve(&self, home: &Path, path: Option<&std::ffi::OsStr>) -> Result<Installation> {
+        for p in [&self.installation, &self.config, &self.logs]
+            .into_iter()
+            .flatten()
+        {
+            ensure!(p.is_absolute(), "Rustinel paths must be absolute");
+        }
+        let standard = Path::new(BIN);
+        let portable = |root: &Path| {
+            let direct = root.join("rustinel");
+            if direct.is_file() {
+                direct
+            } else {
+                root.join("bin/rustinel")
+            }
+        };
+        let binary = if let Some(root) = &self.installation {
+            portable(root)
+        } else if standard.is_file() {
+            standard.into()
+        } else {
+            let home_install = portable(&home.join("rustinel"));
+            std::iter::once(home_install)
+                .chain(
+                    path.into_iter()
+                        .flat_map(std::env::split_paths)
+                        .filter(|dir| dir.is_absolute())
+                        .map(|dir| dir.join("rustinel")),
+                )
+                .find(|bin| bin.is_file())
+                .unwrap_or_else(|| standard.into())
+        };
+        let root = self
+            .installation
+            .as_deref()
+            .or_else(|| {
+                binary.parent().map(|dir| {
+                    if dir.ends_with("bin") {
+                        dir.parent().unwrap_or(dir)
+                    } else {
+                        dir
+                    }
+                })
+            })
+            .unwrap_or(home);
+        let managed = binary == standard && self == &Self::default();
+        let config = self.config.clone().unwrap_or_else(|| {
+            if binary == standard {
+                CONFIG.into()
+            } else {
+                root.join("config.toml")
+            }
+        });
+        let default_logs = if binary == standard {
+            PathBuf::from(LOGS)
+        } else {
+            root.join("logs")
+        };
+        let mut alert_name = String::from("alerts.json");
+        let mut logs = default_logs;
+        // The managed config can be root-only. Its packaged log path is the fallback.
+        if !managed {
+            let read = read_local_config(&config);
+            let config_values = match read {
+                Ok(values) => Some(values),
+                Err(e)
+                    if self.config.is_none()
+                        && e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                            matches!(
+                                io.kind(),
+                                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                            )
+                        }) =>
+                {
+                    None
+                }
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!("Cannot read Rustinel config {}", config.display())
+                    });
+                }
+            };
+            if let Some(values) = config_values {
+                let alerts = values.get("alerts");
+                if let Some(dir) = alerts
+                    .and_then(|table| table.get("directory"))
+                    .and_then(|v| v.as_str())
+                {
+                    logs = config.parent().unwrap_or(root).join(dir);
+                }
+                if let Some(name) = alerts
+                    .and_then(|table| table.get("filename"))
+                    .and_then(|v| v.as_str())
+                {
+                    ensure!(
+                        Path::new(name).file_name().is_some_and(|part| part == name),
+                        "Rustinel alert filename must be a basename"
+                    );
+                    alert_name = name.into();
+                }
+            }
+        }
+        Ok(Installation {
+            binary,
+            config,
+            logs: self.logs.clone().unwrap_or(logs),
+            alert_name,
+            managed,
+        })
+    }
+}
+
+fn read_local_config(path: &Path) -> Result<toml_edit::DocumentMut> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "Rustinel config must be a regular file"
+    );
+    let mut raw = String::new();
+    file.take(1024 * 1024 + 1).read_to_string(&mut raw)?;
+    ensure!(raw.len() <= 1024 * 1024, "Rustinel config is too large");
+    raw.parse()
+        .map_err(|_| anyhow::anyhow!("Invalid Rustinel TOML"))
+}
 
 pub fn trusted(path: &Path, dir: bool) -> Result<()> {
     for p in path.ancestors() {
@@ -220,15 +372,11 @@ pub fn log_name(name: &str, base: &str) -> bool {
 }
 
 // Rebuild a bounded tail each refresh. No offset cache to invalidate on rotation or truncation.
-pub fn recent_alerts() -> Result<Feed> {
-    read_feed(Path::new(LOGS))
-}
-
-fn read_feed(dir: &Path) -> Result<Feed> {
+fn read_feed(dir: &Path, base: &str) -> Result<Feed> {
     let mut paths = Vec::new();
     for entry in fs::read_dir(dir)? {
         let e = entry?;
-        if log_name(&e.file_name().to_string_lossy(), "alerts.json") {
+        if log_name(&e.file_name().to_string_lossy(), base) {
             paths.push(e.path());
         }
     }
@@ -275,36 +423,55 @@ pub struct Snapshot {
     pub access_needed: bool,
 }
 impl Snapshot {
-    pub fn inspect() -> Self {
+    pub fn inspect(locations: &Locations) -> Self {
         let mut s = Self {
             status: "Unknown",
             detail: String::new(),
-            helper: trusted(Path::new(HELPER), false).is_ok(),
+            helper: false,
             #[cfg(target_os = "macos")]
             ownership_repair: false,
             feed: Err(anyhow::anyhow!("Alert history unavailable")),
             access_needed: false,
         };
-        if matches!(Path::new(BIN).try_exists(), Ok(false)) {
-            s.status = "Not installed";
-            s.detail = "No standard managed installation found.".into();
-            return s;
-        }
-        match service("status") {
-            Ok(value) => s.status = state(&value),
+        let install = match locations.discover() {
+            Ok(install) => install,
             Err(e) => {
-                #[cfg(target_os = "macos")]
-                if repair_needed().unwrap_or(false) {
-                    s.ownership_repair = true;
-                    s.detail =
-                        "The managed Rustinel app has files owned by a non-root account.".into();
-                    return s;
-                }
-                s.detail = format!("Cannot verify managed service. {e}");
+                s.detail = format!("{e:#}");
                 return s;
             }
+        };
+        let binary_present = install.binary.is_file();
+        s.feed = read_feed(&install.logs, &install.alert_name);
+        if !install.managed {
+            s.status = if binary_present || s.feed.is_ok() || install.logs.is_dir() {
+                "External"
+            } else {
+                "Not installed"
+            };
+            s.detail = format!(
+                "Alerts from {}/{}. Manage this agent outside ClamAV UI.",
+                install.logs.display(),
+                install.alert_name
+            );
+        } else if !binary_present {
+            s.status = "Not installed";
+            s.detail = "No Rustinel installation found.".into();
+        } else {
+            s.helper = trusted(Path::new(HELPER), false).is_ok();
+            match service("status") {
+                Ok(value) => s.status = state(&value),
+                Err(e) => {
+                    s.detail = format!("Cannot verify managed service. {e}");
+                    #[cfg(target_os = "macos")]
+                    if repair_needed().unwrap_or(false) {
+                        s.ownership_repair = true;
+                        s.detail =
+                            "The managed Rustinel app has files owned by a non-root account."
+                                .into();
+                    }
+                }
+            }
         }
-        s.feed = recent_alerts();
         s.access_needed = s.feed.as_ref().is_err_and(|e| {
             e.downcast_ref::<std::io::Error>()
                 .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
@@ -426,16 +593,70 @@ mod tests {
         let record = r#"{"@timestamp":"now","rule.name":"test","edr.rule.severity":"high","process.name":"demo"}"#;
         let file = d.path().join("alerts.json.2026-01-01");
         fs::write(&file, format!("bad\n{record}\n{record}"))?;
-        let feed = read_feed(d.path())?;
+        let feed = read_feed(d.path(), "alerts.json")?;
         assert_eq!((feed.alerts.len(), feed.skipped), (1, 1));
         assert_eq!(feed.alerts[0].subject, "demo");
         fs::write(
             d.path().join("alerts.json.2026-01-02"),
             format!("{record}\n").repeat(45),
         )?;
-        assert_eq!(read_feed(d.path())?.alerts.len(), 30);
+        assert_eq!(read_feed(d.path(), "alerts.json")?.alerts.len(), 30);
         fs::write(file, "")?;
-        assert_eq!(read_feed(d.path())?.alerts.len(), 30);
+        assert_eq!(read_feed(d.path(), "alerts.json")?.alerts.len(), 30);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn portable_install_resolves_relative_log_directory_and_custom_filename() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let root = home.path().join("rustinel");
+        fs::create_dir_all(root.join("bin"))?;
+        let binary = root.join("bin/rustinel");
+        fs::write(&binary, "Never executed")?;
+        fs::write(
+            root.join("config.toml"),
+            "[alerts]\ndirectory = 'out'\nfilename = 'events.ndjson'\n",
+        )?;
+        // Simulate selecting the folder even on a host with a managed installation.
+        let locations = Locations {
+            installation: Some(root.clone()),
+            ..Default::default()
+        };
+        let found = locations.resolve(home.path(), None)?;
+        assert_eq!(found.binary, binary);
+        assert_eq!(found.logs, root.join("out"));
+        assert_eq!(found.alert_name, "events.ndjson");
+        assert!(!found.managed);
+        Ok(())
+    }
+
+    #[test]
+    fn custom_config_and_log_directory_take_precedence() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let config = root.join("agent.toml");
+        fs::write(
+            &config,
+            "[alerts]\ndirectory = '/somewhere/else'\nfilename = 'events.ndjson'\n",
+        )?;
+        let locations = Locations {
+            config: Some(config.clone()),
+            logs: Some(root.join("selected")),
+            ..Default::default()
+        };
+        let found = locations.resolve(root, Some(OsStr::new("relative/path")))?;
+        assert_eq!(found.config, config);
+        assert_eq!(found.logs, root.join("selected"));
+        assert_eq!(found.alert_name, "events.ndjson");
+        assert!(!found.managed);
+        fs::write(&found.config, "[alerts]\nfilename = '../events.ndjson'\n")?;
+        assert!(locations.resolve(root, None).is_err());
         Ok(())
     }
 }

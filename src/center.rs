@@ -34,6 +34,10 @@ impl Center {
         }
         c
     }
+    pub(super) fn refresh_feed(&mut self) {
+        self.next = None;
+        self.feed_error.clear();
+    }
     pub fn reset(&mut self) {
         self.filter = Filter::default();
         self.page = 0;
@@ -72,7 +76,7 @@ impl Center {
             self.change(&[id], state);
         }
     }
-    fn poll_feed(&mut self) -> Option<Batch> {
+    fn poll_feed(&mut self, locations: &clamd_integration::rustinel::Locations) -> Option<Batch> {
         self.db.as_ref()?;
         if let Some(rx) = &self.reader {
             let result = match rx.try_recv() {
@@ -104,8 +108,13 @@ impl Center {
         if self.next.is_none_or(|t| Instant::now() >= t) {
             let (tx, rx) = mpsc::channel();
             self.reader = Some(rx);
+            let locations = locations.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(History::open().and_then(|mut db| db.ingest()));
+                let _ = tx.send(
+                    locations
+                        .discover()
+                        .and_then(|install| History::open()?.ingest(&install)),
+                );
             });
         }
         None
@@ -116,7 +125,7 @@ impl Desktop {
         let c = &mut self.center;
         let old = (c.feed_error.clone(), c.error.clone());
         let mut changed = false;
-        if let Some(batch) = c.poll_feed()
+        if let Some(batch) = c.poll_feed(&self.settings.rustinel)
             && batch.count > 0
         {
             if self.settings.floating_alerts && !self.quitting {

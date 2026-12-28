@@ -1,5 +1,5 @@
 use super::*;
-use clamd_integration::rustinel::{Action, HELPER, Snapshot};
+use clamd_integration::rustinel::{Action, HELPER, Locations, Snapshot};
 
 struct Update {
     snapshot: Snapshot,
@@ -49,8 +49,11 @@ impl Monitor {
     pub(super) fn invalidate(&mut self) {
         self.checked = None
     }
-    fn start(&mut self, action: Option<Action>) {
-        if self.action || (action.is_none() && self.pending.is_some()) {
+    fn start(&mut self, action: Option<Action>, locations: &Locations) {
+        if (action.is_some() && self.snapshot.as_ref().is_none_or(|s| !s.helper))
+            || self.action
+            || (action.is_none() && self.pending.is_some())
+        {
             return;
         }
         // Dropping an outstanding read receiver prevents stale status replacing a newer action.
@@ -62,17 +65,115 @@ impl Monitor {
             .as_ref()
             .map(|m| m.revision.clone())
             .unwrap_or_default();
+        let locations = locations.clone();
         std::thread::spawn(move || {
             let result = action.map(|a| a.request(&revision));
             let _ = tx.send(Update {
-                snapshot: Snapshot::inspect(),
+                snapshot: Snapshot::inspect(&locations),
                 result,
             });
         });
     }
 }
 
+#[derive(Clone, Copy)]
+enum RustinelPath {
+    Installation,
+    Config,
+    Logs,
+}
+
+impl RustinelPath {
+    fn path(self, locations: &mut Locations) -> &mut Option<PathBuf> {
+        match self {
+            Self::Installation => &mut locations.installation,
+            Self::Config => &mut locations.config,
+            Self::Logs => &mut locations.logs,
+        }
+    }
+}
+
 impl Desktop {
+    pub(super) fn rustinel_paths(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let config = &self.settings.rustinel;
+        let mut panel = t.panel().p_4().gap_3()
+            .child(heading(17.).child("Rustinel locations"))
+            .child(t.detail().child("Choose a portable installation folder or override the config and alert directory. Defaults detect the local installation automatically."));
+        for (field, label, value, folder) in [
+            (
+                RustinelPath::Installation,
+                "Installation folder",
+                &config.installation,
+                true,
+            ),
+            (RustinelPath::Config, "Config file", &config.config, false),
+            (RustinelPath::Logs, "Alert directory", &config.logs, true),
+        ] {
+            let mut line = row().id(label).flex_wrap().child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .child(heading(14.).child(label))
+                    .child(
+                        t.detail().whitespace_normal().child(
+                            value
+                                .as_ref()
+                                .map_or_else(|| "Automatic".into(), |p| p.display().to_string()),
+                        ),
+                    ),
+            );
+            if !self.rustinel.action {
+                line = line.child(t.button(
+                    "Choose…",
+                    cx.listener(move |s, _, _, cx| {
+                        let dialog = rfd::FileDialog::new().set_title(label);
+                        let path = if folder {
+                            dialog.pick_folder()
+                        } else {
+                            dialog.pick_file()
+                        };
+                        if let Some(path) = path {
+                            let mut locations = s.settings.rustinel.clone();
+                            *field.path(&mut locations) = Some(path);
+                            s.set_rustinel_locations(locations);
+                            cx.notify();
+                        }
+                    }),
+                ));
+                if value.is_some() {
+                    line = line.child(t.button(
+                        "Use default",
+                        cx.listener(move |s, _, _, cx| {
+                            let mut locations = s.settings.rustinel.clone();
+                            *field.path(&mut locations) = None;
+                            s.set_rustinel_locations(locations);
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            panel = panel.child(line);
+        }
+        panel
+    }
+
+    fn set_rustinel_locations(&mut self, locations: Locations) {
+        if self.rustinel.action {
+            return;
+        }
+        let mut updated = self.settings.clone();
+        updated.rustinel = locations;
+        match updated.save() {
+            Ok(()) => {
+                self.settings = updated;
+                self.rustinel = Monitor::default();
+                self.center.refresh_feed();
+                self.notice = "Rustinel locations saved".into();
+            }
+            Err(e) => self.notice = e.to_string(),
+        }
+    }
+
     pub(super) fn poll_rustinel(&mut self) -> bool {
         let m = &mut self.rustinel;
         if let Some(rx) = &m.pending {
@@ -128,7 +229,7 @@ impl Desktop {
                 t.elapsed() >= Duration::from_secs(if self.page == "Rustinel" { 4 } else { 15 })
             })
         {
-            m.start(None);
+            m.start(None, &self.settings.rustinel);
             return true;
         }
         false
@@ -180,13 +281,21 @@ impl Desktop {
                 }),
             ))
         } else {
-            header = header.child(t.button(
-                "Refresh",
-                cx.listener(|s, _, _, cx| {
-                    s.rustinel.start(None);
-                    cx.notify()
-                }),
-            ))
+            header = header
+                .child(t.button(
+                    "Configure locations",
+                    cx.listener(|s, _, _, cx| {
+                        s.page = "Settings";
+                        cx.notify();
+                    }),
+                ))
+                .child(t.button(
+                    "Refresh",
+                    cx.listener(|s, _, _, cx| {
+                        s.rustinel.start(None, &s.settings.rustinel);
+                        cx.notify()
+                    }),
+                ))
         }
         let mut service = t.panel().p_4().gap_2().child(header);
         let action = |a: Action, label: &'static str, prompt: &'static str| {
@@ -194,7 +303,7 @@ impl Desktop {
                 label,
                 cx.listener(move |s, _, _, cx| {
                     if confirm(prompt) {
-                        s.rustinel.start(Some(a));
+                        s.rustinel.start(Some(a), &s.settings.rustinel);
                     }
                     cx.notify();
                 }),
@@ -223,7 +332,7 @@ impl Desktop {
             );
             if r.status == "Not installed" && !overview {
                 service = service.child(t.rule()).child(
-                    t.detail().child("Rustinel monitors processes and network activity alongside ClamAV file scans. Install its managed service separately, then refresh this page.")
+                    t.detail().child("Rustinel monitors processes and network activity alongside ClamAV file scans. Use Configure locations to connect a custom installation, or install the managed service and refresh.")
                 );
                 #[cfg(target_os = "macos")]
                 {
@@ -256,7 +365,7 @@ impl Desktop {
                         t.detail()
                             .child("Waiting for authorization or service confirmation…"),
                     )
-                } else if !r.helper {
+                } else if !r.helper && r.status != "External" {
                     let hint = if cfg!(target_os = "macos") {
                         "Install Rustinel Controls.pkg from the ClamAV UI disk image."
                     } else {
@@ -368,7 +477,9 @@ impl Desktop {
             response =
                 response.child(row().child(action(Action::Inspect, "Read settings", prompt)));
         }
-        page = page.child(response);
+        if r.status != "External" {
+            page = page.child(response);
+        }
         let mut alerts = t
             .panel()
             .p_4()

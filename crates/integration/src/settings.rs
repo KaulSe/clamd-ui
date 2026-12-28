@@ -24,8 +24,9 @@ pub struct Settings {
     pub standalone: bool,
     pub fdpass: bool,
     pub engine: Engine,
+    pub rustinel: crate::rustinel::Locations,
 }
-pub(crate) fn binary(name: &str) -> PathBuf {
+pub fn binary(name: &str) -> PathBuf {
     [
         "/opt/homebrew/bin",
         "/usr/local/clamav/bin",
@@ -68,6 +69,7 @@ impl Default for Settings {
             standalone: false,
             fdpass: false,
             engine: Engine::default(),
+            rustinel: Default::default(),
         }
     }
 }
@@ -124,6 +126,13 @@ impl Settings {
         )
         .context("Cannot save settings")
     }
+}
+
+pub fn detected_socket() -> PathBuf {
+    crate::native::Config::discover()
+        .socket()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| Settings::default().socket)
 }
 
 fn default_drives() -> Vec<PathBuf> {

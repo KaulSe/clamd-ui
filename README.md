@@ -74,6 +74,10 @@ Service status and readable alerts work without a helper. For service changes, d
 - **macOS** — The disk image includes a separate `Rustinel Controls.pkg` for `/Library/PrivilegedHelperTools/clamd-ui-rustinel`. Local builds use ad hoc signing by default and the installer is unsigned unless signed separately.
 - **Linux** — Install polkit with a desktop authentication agent. From the extracted archive, an administrator can run `sudo install -D -o root -g root -m 0755 libexec/clamd-ui-rustinel /usr/local/libexec/clamd-ui-rustinel`. Use a root-controlled installation directory.
 
+In **Settings → Rustinel locations**, choose an installation folder with `rustinel` or `bin/rustinel`, a config file, or an alert directory. With automatic selection, the app checks the standard managed installation, then `~/rustinel` and absolute directories on its process PATH. Portable installations default to `config.toml` and `logs` in the installation folder. A readable config can specify `[alerts].directory` and `[alerts].filename`. Relative alert paths are resolved beside the config file. Choose an explicit alert directory if the agent uses a different working directory. Custom installations supply alerts through the GUI and are managed separately from the app. Each new alert location starts at the end of its existing history.
+
+ClamAV scanner, socket and FreshClam paths are configurable under **Settings → Engine and signatures**. Use **Detect** to restore a detected value. You can also specify absolute paths directly in the app’s `settings.yaml` using `scanner`, `socket`, and `updater`. Rustinel’s optional path keys live under `rustinel` as `installation`, `config`, and `logs`.
+
 On macOS, **Repair ownership…** appears if the managed app has a valid Rustinel signature and files owned by a non-root account. Install the current helper, run the repair from the Rustinel page and approve it in macOS. Check Full Disk Access before starting the service.
 
 Select **Check health** for a point-in-time Rustinel diagnostic result and telemetry freshness. **Stop** interrupts system-wide monitoring. **Restart** pauses it briefly. Neither changes boot preferences.

@@ -739,6 +739,23 @@ impl Desktop {
                                         cx.notify()
                                     }
                                 }),
+                            ))
+                            .child(t.button(
+                                "Detect",
+                                cx.listener(move |s, _, _, cx| {
+                                    match label {
+                                        "Scanner" => {
+                                            s.settings.scanner = settings::binary("clamscan")
+                                        }
+                                        "Daemon socket" => {
+                                            s.settings.socket = settings::detected_socket()
+                                        }
+                                        _ => s.settings.updater = settings::binary("freshclam"),
+                                    }
+                                    s.save();
+                                    s.invalidate_diagnostics();
+                                    cx.notify();
+                                }),
                             )),
                     )
                 }
@@ -761,7 +778,10 @@ impl Desktop {
                             .when(self.updating, |button| button.kind(Kind::Loading)),
                         ),
                 );
-                body = body.child(engine).child(self.engine_panel(t, cx));
+                body = body
+                    .child(engine)
+                    .child(self.engine_panel(t, cx))
+                    .child(self.rustinel_paths(t, cx));
             }
         }
         body
