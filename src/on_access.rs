@@ -149,7 +149,7 @@ impl Desktop {
             access.pending = None;
             return true;
         }
-        if self.page == "On-Access"
+        if self.page == "Protection"
             && !self.quitting
             && access
                 .checked

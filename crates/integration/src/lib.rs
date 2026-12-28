@@ -1,6 +1,8 @@
 mod daemon;
 pub mod discovery;
 pub mod native;
+pub mod notifications;
+pub mod rustinel;
 pub mod scan;
 pub mod schedules;
 pub mod settings;

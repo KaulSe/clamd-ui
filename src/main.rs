@@ -24,6 +24,8 @@ use std::{
 };
 use vault::Vault;
 mod activity;
+mod alerts;
+mod center;
 mod controls;
 mod dashboard;
 mod engine;
@@ -31,13 +33,16 @@ mod engine;
 mod glass;
 use controls::Kind;
 mod automation;
+mod instance;
 mod login;
 #[cfg(any(target_os = "linux", test))]
 mod on_access;
+mod protection;
 mod scheduled_scans;
 mod tray;
 mod ui;
 use ui::*;
+actions!(clamd_ui, [QuitClamAv]);
 fn sidebar_width(compact: bool) -> f32 {
     if compact { 166. } else { 210. }
 }
@@ -86,6 +91,9 @@ struct Desktop {
     notice: String,
     #[cfg(any(target_os = "linux", test))]
     on_access: on_access::OnAccess,
+    alerts: alerts::Alerts,
+    center: center::Center,
+    rustinel: protection::Monitor,
     diagnostics: engine::Diagnostics,
     database: scan::DatabaseInfo,
     updating: bool,
@@ -147,6 +155,7 @@ impl Desktop {
                 self.notice = n;
                 continue;
             }
+            let attempt_count = self.attempts.len();
             let Some(a) = self.attempts.last_mut() else {
                 continue;
             };
@@ -157,12 +166,20 @@ impl Desktop {
                     a.processed += n;
                     a.location = path.display().to_string();
                 }
-                Event::Finding(path, sig, hash) => a.findings.push(Finding {
-                    path,
-                    sig,
-                    hash,
-                    action: None,
-                }),
+                Event::Finding(path, sig, hash) => {
+                    self.center
+                        .pending
+                        .push((attempt_count - 1, a.findings.len()));
+                    if self.settings.floating_alerts && !self.quitting {
+                        self.alerts.finding(attempt_count - 1, a.findings.len());
+                    }
+                    a.findings.push(Finding {
+                        path,
+                        sig,
+                        hash,
+                        action: None,
+                    });
+                }
                 Event::Warnings(n, samples) => {
                     a.warning_count += n;
                     a.errors.extend(
@@ -187,7 +204,10 @@ impl Desktop {
                     if self.page == "Scan" && !self.schedules.automatic() {
                         self.page = "Activity";
                     }
-                    if self.settings.notifications && !self.quitting {
+                    if self.settings.notifications
+                        && !self.quitting
+                        && (!self.settings.floating_alerts || a.findings.is_empty())
+                    {
                         automation::notify_result(&s, a.findings.len(), a.warning_count);
                     }
                     self.schedules.finish(&s, a.findings.len(), a.warning_count);
@@ -378,8 +398,7 @@ impl Desktop {
         let mut body = column().gap_3();
         match self.page {
             "Scheduled Scans" => return self.schedule_page(t, cx),
-            #[cfg(any(target_os = "linux", test))]
-            "On-Access" => return self.on_access_page(t, cx),
+            "Protection" | "Rustinel" => return self.protection_page(t, cx),
             "Database" => return self.database_page(t, compact, cx),
             "Overview" => return self.overview(t, busy, compact, cx),
             "Scan" if busy => return self.current_scan(t, compact, cx),
@@ -530,6 +549,7 @@ impl Desktop {
                             )),
                     );
             }
+            "Notifications" => return self.notifications(t, cx),
             "Activity" => return self.activity(t, busy, compact, cx),
             "Quarantine" => match &self.quarantine {
                 Err(e) => body = body.child(e.to_string()),
@@ -625,6 +645,15 @@ impl Desktop {
                 }
                 body = body.child(t.panel().p_4().child(startup));
                 body = body.child(self.automation_settings(t, cx));
+                body = body.child(
+                    t.panel().p_4().child(
+                        row()
+                            .justify_between()
+                            .flex_wrap()
+                            .child(heading(17.).child("Desktop session"))
+                            .child(t.button("Quit ClamAV UI", |_, _, cx| request_quit(cx))),
+                    ),
+                );
                 for group in ["Quick Scan folders", "Full System drives", "Exclusions"] {
                     let paths = match group {
                         "Exclusions" => &self.settings.excluded,
@@ -785,6 +814,13 @@ impl Render for Desktop {
             diameter + 32.
         };
         let short = window.viewport_size().height < px(630.);
+        let nav_height = if short {
+            30.
+        } else if window.viewport_size().height < px(710.) {
+            35.
+        } else {
+            40.
+        };
         let compact_panel = compact
             || short
             || (self.page == "Overview"
@@ -829,14 +865,17 @@ impl Render for Desktop {
             "Scan",
             "Scheduled Scans",
             "Activity",
+            "Notifications",
             "Quarantine",
             "Database",
-            #[cfg(target_os = "linux")]
-            "On-Access",
+            "Protection",
+            "Rustinel",
             "Settings",
         ] {
             let selected = self.page == p;
-            let count = if p == "Quarantine" {
+            let count = if p == "Notifications" {
+                self.center.unread
+            } else if p == "Quarantine" {
                 self.quarantine.as_deref().map_or(0, isolated_count)
             } else {
                 0
@@ -849,6 +888,8 @@ impl Render for Desktop {
                     .aria_selected(selected)
                     .accessibility_label(if busy && p == "Scan" {
                         "Scan in progress".to_owned()
+                    } else if p == "Notifications" && count > 0 {
+                        format!("Notifications, {count} unread")
                     } else if count > 0 {
                         format!("Quarantine, {count} isolated")
                     } else {
@@ -862,9 +903,10 @@ impl Render for Desktop {
                             s.reload_schedules();
                         }
                         s.page = p;
+                        s.rustinel.invalidate();
                         cx.notify()
                     }))
-                    .h(px(if short { 31. } else { 44. }))
+                    .h(px(nav_height))
                     .w_full()
                     .text_color(color)
                     .when(selected, |d| {
@@ -882,7 +924,9 @@ impl Render for Desktop {
                                     .child(icon(p, 20., if selected { t.accent } else { t.muted })),
                             )
                             .child(div().text_size(px(15.)).child(
-                                if compact && p == "Scheduled Scans" {
+                                if compact && p == "Notifications" {
+                                    "Alerts"
+                                } else if compact && p == "Scheduled Scans" {
                                     "Schedules"
                                 } else {
                                     p
@@ -910,7 +954,7 @@ impl Render for Desktop {
                         .child(detail.text_size(px(12.))),
                 )
         };
-        if window.viewport_size().height >= px(535.) {
+        if window.viewport_size().height >= px(606.) {
             nav = nav.child(div().flex_1()).child(
                 Button::new("sidebar-database")
                     .ghost()
@@ -1040,6 +1084,7 @@ impl Render for Desktop {
     }
 }
 struct DesktopSession {
+    instance: Option<instance::Primary>,
     desktop: Entity<Desktop>,
     window: Option<AnyWindowHandle>,
     opening: bool,
@@ -1115,13 +1160,8 @@ fn open_desktop(cx: &mut App, quit_on_error: bool) {
                 if cx.global::<DesktopSession>().has_tray() {
                     return true;
                 }
-                if cx
-                    .global::<DesktopSession>()
-                    .desktop
-                    .read(cx)
-                    .active
-                    .load(Ordering::SeqCst)
-                {
+                let desktop = cx.global::<DesktopSession>().desktop.read(cx);
+                if desktop.active.load(Ordering::SeqCst) || desktop.center.busy {
                     request_quit(cx);
                     return false;
                 }
@@ -1158,6 +1198,13 @@ fn show_desktop(cx: &mut App) {
 
 fn request_quit(cx: &mut App) {
     let desktop = cx.global::<DesktopSession>().desktop.clone();
+    if desktop.read(cx).center.busy {
+        desktop.update(cx, |s, cx| {
+            s.notice = "Finish quarantining files before quitting.".into();
+            cx.notify()
+        });
+        return;
+    }
     if desktop.read(cx).quitting {
         return;
     }
@@ -1176,13 +1223,23 @@ fn request_quit(cx: &mut App) {
 }
 
 fn tick_desktop(cx: &mut App) {
+    if cx
+        .global::<DesktopSession>()
+        .instance
+        .as_ref()
+        .is_some_and(instance::Primary::take_show_request)
+    {
+        show_desktop(cx);
+    }
     let desktop = cx.global::<DesktopSession>().desktop.clone();
     let ready_to_quit = desktop.update(cx, |desktop, cx| {
         let refresh = desktop.active.load(Ordering::Relaxed) || desktop.updating;
         #[cfg(any(target_os = "linux", test))]
         let refresh = desktop.poll_on_access() || refresh;
+        let refresh = desktop.poll_rustinel() || refresh;
         let refresh = desktop.poll_engine() || refresh;
         desktop.poll();
+        let refresh = desktop.poll_center() || refresh;
         if desktop.run_due_scan() || refresh {
             cx.notify();
         }
@@ -1193,6 +1250,7 @@ fn tick_desktop(cx: &mut App) {
         return;
     }
 
+    alerts::tick(&desktop, cx);
     let session = cx.global::<DesktopSession>();
     if session.tray.is_some() && !session.has_tray() {
         let was_hidden = session.window.is_none();
@@ -1202,8 +1260,19 @@ fn tick_desktop(cx: &mut App) {
         }
         return;
     }
+    if let Some(tray) = &session.tray {
+        tray.unread(desktop.read(cx).center.unread);
+    }
     let command = session.tray.as_ref().and_then(tray::Tray::next_command);
     match command {
+        Some(tray::Command::Notifications) => {
+            desktop.update(cx, |s, cx| {
+                s.page = "Notifications";
+                s.center.reset();
+                cx.notify()
+            });
+            show_desktop(cx);
+        }
         Some(tray::Command::Open) => show_desktop(cx),
         Some(tray::Command::QuickScan) => {
             desktop.update(cx, |desktop, cx| {
@@ -1234,6 +1303,15 @@ fn tick_desktop(cx: &mut App) {
 
 fn main() {
     let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
+    let session_dir = settings::dirs().data_local_dir().join("desktop-session");
+    let instance = match instance::Primary::acquire(&session_dir, background) {
+        Ok(Some(instance)) => Some(instance),
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Could not coordinate ClamAV UI launches: {error}");
+            None
+        }
+    };
     let app = gpui_kit::application().with_assets(Icons);
     app.on_reopen(|cx| {
         if cx.has_global::<DesktopSession>() {
@@ -1242,6 +1320,17 @@ fn main() {
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        let quit_key = if cfg!(target_os = "macos") {
+            "cmd-q"
+        } else {
+            "ctrl-q"
+        };
+        cx.bind_keys([KeyBinding::new(quit_key, QuitClamAv, None)]);
+        cx.on_action(|_: &QuitClamAv, cx| request_quit(cx));
+        #[cfg(target_os = "macos")]
+        cx.set_menus([
+            Menu::new("ClamAV UI").items([MenuItem::action("Quit ClamAV UI", QuitClamAv)])
+        ]);
         let desktop = cx.new(|cx| {
             let (tx, rx) = mpsc::sync_channel(128);
             let (settings, notice) = match Settings::load() {
@@ -1264,6 +1353,9 @@ fn main() {
                 scan_window: None,
                 #[cfg(any(target_os = "linux", test))]
                 on_access: Default::default(),
+                rustinel: Default::default(),
+                alerts: Default::default(),
+                center: center::Center::new(),
                 diagnostics: Default::default(),
                 database: scan::DatabaseInfo::parse("Checking ClamAV…"),
                 settings,
@@ -1292,13 +1384,18 @@ fn main() {
             }
         };
         cx.set_global(DesktopSession {
+            instance,
             desktop,
             window: None,
             opening: false,
             tray,
         });
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+        cx.on_window_closed(|cx, id| {
+            if cx
+                .global::<DesktopSession>()
+                .window
+                .is_some_and(|w| w.window_id() == id)
+            {
                 let session = cx.global_mut::<DesktopSession>();
                 session.window = None;
                 if !session.has_tray() {

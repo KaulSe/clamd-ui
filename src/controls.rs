@@ -64,7 +64,7 @@ impl Control {
     fn fallback(self) -> AnyElement {
         let action = self.action;
         if let Kind::Switch(checked) = self.kind {
-            return Switch::new("launch-at-login")
+            return Switch::new(self.label.clone())
                 .accessibility_label(self.label.clone())
                 .checked(checked)
                 .color(self.palette.accent)

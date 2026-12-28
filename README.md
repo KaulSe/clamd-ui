@@ -41,7 +41,7 @@ For a fresh ClamAV installation, copy `freshclam.conf.sample` to `freshclam.conf
 
 ## Menu bar and system tray
 
-The ClamAV icon offers **Open ClamAV**, **Quick Scan**, and **Quit**. Closing the window keeps the current session and any active scan running while the icon is available.
+The ClamAV icon offers **Open ClamAV**, **Quick Scan**, and **Quit ClamAV UI**. You can also quit from **Settings → Desktop session**, with **⌘Q** on macOS, or with **Ctrl+Q** on Linux. Closing the window keeps the session and active scans running while the icon is available. Opening ClamAV UI again brings the existing session forward.
 
 On Overview, hover over **Signatures** to see the publication date. Click **Local engine** or **Signatures** to open **Database**, where you can check versions and run **Update now**.
 
@@ -59,7 +59,30 @@ Choose **Always use clamscan** to run standalone. This mode also runs when the d
 
 **Database** compares the active daemon revision with the version reported by `clamscan --version`. Check the database directories if you use multiple ClamAV installations. **Inspect signatures** runs `sigtool --info` on local signature archives. The app checks for a running FreshClam process before starting an update. After a successful update it defers to `NotifyClamd` when configured, or requests a reload for a matching daemon if revisions differ. **Reload daemon** requests a signature reload. Refresh to confirm the new revision.
 
-On Linux, **On-Access** shows ClamOnAcc settings and offers start and stop controls for supported systemd units. These actions require system authorization and leave boot preferences unchanged. ClamOnAcc needs fanotify and a running daemon. Review copied folder directives and exclude the daemon account before applying them in `clamd.conf`. The app does not edit system configuration files.
+On Linux, **Protection** includes on-access scanning. It shows ClamOnAcc settings and offers start and stop controls for supported systemd units. These actions require system authorization and leave boot preferences unchanged. ClamOnAcc needs fanotify and a running daemon. Review copied folder directives and exclude the daemon account before applying them in `clamd.conf`. The app leaves ClamAV configuration files unchanged.
+
+## Protection and Rustinel
+
+**Protection** shows the local ClamAV engine and signature age alongside the status of an optional [Rustinel managed service](https://docs.rustinel.io/operations/). Select **Open Rustinel** or **Rustinel** in the sidebar to review alerts and control the service. ClamAV works without Rustinel. Closing the GUI leaves both services alone.
+
+Install Rustinel separately. The GUI checks the standard managed paths on macOS and Linux. It does not install Rustinel, add rules or change settings when you open the page. On macOS, grant [Full Disk Access](https://docs.rustinel.io/macos-permissions/) to the signed Rustinel app. A running service by itself cannot confirm sensor health.
+
+### Optional administrator controls
+
+Service status and readable alerts work without a helper. For service changes, diagnostics, alert permission setup and response settings, install the matching **ClamAV UI helper** once from a trusted build. The GUI requests OS authorization for each operation. The helper exits after the request and needs no setuid bit.
+
+- **macOS** — The disk image includes a separate `Rustinel Controls.pkg` for `/Library/PrivilegedHelperTools/clamd-ui-rustinel`. Local builds use ad hoc signing by default and the installer is unsigned unless signed separately.
+- **Linux** — Install polkit with a desktop authentication agent. From the extracted archive, an administrator can run `sudo install -D -o root -g root -m 0755 libexec/clamd-ui-rustinel /usr/local/libexec/clamd-ui-rustinel`. Use a root-controlled installation directory.
+
+On macOS, **Repair ownership…** appears if the managed app has a valid Rustinel signature and files owned by a non-root account. Install the current helper, run the repair from the Rustinel page and approve it in macOS. Check Full Disk Access before starting the service.
+
+Select **Check health** for a point-in-time Rustinel diagnostic result and telemetry freshness. **Stop** interrupts system-wide monitoring. **Restart** pauses it briefly. Neither changes boot preferences.
+
+**Enable Alert Access** grants your account ongoing read access to operational and alert logs, including existing dated logs. This can expose sensitive file and process information. The helper creates a dedicated local group, updates permissions and the [integration group setting](https://docs.rustinel.io/security/#integration-access), and restarts a previously running service. Sign out and back in if membership has not taken effect. The app checks actual readability and displays up to 30 complete alerts from the tails of the two newest standard log files. Access errors and malformed records are reported separately.
+
+**Read settings** displays the saved [automatic response](https://docs.rustinel.io/active-response/) mode. Turning it on permits termination after detection and can cause loss of unsaved work. Review thresholds and exclusions first. Turning it off switches to dry run. Existing settings are preserved on connection. The app cannot verify the live response mode from service status. Restart after changes if live reload is disabled.
+
+See [platform checks, recovery and access revocation](docs/rustinel.md) before deploying administrator controls.
 
 ## Scheduled scans
 
@@ -125,6 +148,20 @@ scans:
 
 ## Notifications
 
+Open **Notifications** in the sidebar or tray to review ClamAV and Rustinel findings. The sidebar badge shows up to 99+ and the page shows the exact unread count. Critical alerts come first, then lower severity levels. Within each level, the most recently received findings come first. The app assigns High to ClamAV findings and uses Rustinel’s reported severity.
+
+Filter by source, severity and status. Click rows to select them across pages, or choose **Select all** for every matching record. Changing filters clears the selection. **Mark reviewed** clears unread status without changing files. **Quarantine** asks for confirmation and only processes eligible ClamAV files. Each file must still match its saved hash and pass a fresh detection check. The status records the action taken at the time. The Quarantine page shows the current vault contents.
+
+The app stores local history, including paths, signatures and file hashes, in a private SQLite database under the app data directory. History persists until removed and works with floating alerts off. On first access the app skips existing Rustinel log entries. It subsequently resumes from saved positions in readable managed logs, including after a restart. Events removed from the logs before collection cannot be recovered. Malformed lines and agent lifecycle messages are skipped.
+
+A burst updates one summary with the count and highest severity. Automatic popups open at most once every 30 seconds. **Review all** opens Notifications. Closing a popup leaves its records unread.
+
+<img src="docs/screenshots/notification-burst.png" width="398" alt="One popup summarizing 600 simulated findings">
+
+Under **Settings → Notifications**, choose **Preview** to try a floating finding alert. Enable floating alerts to see new scan findings and readable managed Rustinel alerts while ClamAV UI runs, even when minimized. These optional popups display filenames or rule names over other apps, outside the system notification service. Hover to keep a popup open. **Review** opens Activity or Rustinel. **Quarantine** is available for a single hashed file and checks the contents and detection again before moving it. Permanent deletion stays in Quarantine.
+
+<img src="docs/screenshots/finding-alert.png" width="420" alt="Example ClamAV finding with Review and Quarantine actions">
+
 Enable scan result notifications in **Settings → Notifications**.
 
 On macOS, copy the packaged app to Applications and allow notifications when prompted. macOS can reject notification requests from apps launched from a temporary directory. If notifications arrive silently, check the app’s banner and Focus settings. On Linux, install `notify-send` (provided by `libnotify-bin` on Debian and Ubuntu) and use a desktop session with a notification service.
@@ -166,6 +203,12 @@ The macOS screenshots below and the Linux previews use sample files and scan res
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/quarantine-dark.png">
   <img src="docs/screenshots/quarantine-light.png" width="940" alt="Quarantine on macOS. One isolated file with its signature, original path and recovery options.">
 </picture>
+
+### Protection and Rustinel
+
+<img src="docs/screenshots/protection.png" width="940" alt="Protection showing ClamAV signatures and optional Rustinel status.">
+
+<img src="docs/screenshots/rustinel.png" width="940" alt="Rustinel on a Mac without a managed installation.">
 
 ### Database
 

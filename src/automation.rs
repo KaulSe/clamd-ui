@@ -17,6 +17,16 @@ impl Desktop {
             .p_4()
             .gap_3()
             .child(heading(17.).child("Notifications"))
+            .child(row().flex_wrap().child(heading(14.).child("Floating finding alerts")).child(div().flex_1())
+                .child(t.button("Preview",cx.listener(|s,_,_,_| s.alerts.preview())))
+                .child(t.button(if self.settings.floating_alerts {"Disable alerts"} else {"Enable alerts"},
+                    cx.listener(|s,_,_,cx| {
+                        s.settings.floating_alerts = !s.settings.floating_alerts;
+                        s.save();
+                        cx.notify();
+                    }))))
+            .child(t.detail().whitespace_normal().child("Show file names and readable Rustinel alerts in the bottom right, even when minimized. These popups appear outside Notification Center while ClamAV UI is running."))
+            .child(t.rule())
             .child(
                 row()
                     .justify_between()

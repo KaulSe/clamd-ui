@@ -1,14 +1,16 @@
 #[derive(Clone, Copy)]
 pub enum Command {
     Open,
+    Notifications,
     QuickScan,
     Quit,
 }
 
-const MENU: [(&str, Command); 3] = [
+const MENU: [(&str, Command); 4] = [
     ("Open ClamAV", Command::Open),
+    ("Notifications", Command::Notifications),
     ("Quick Scan", Command::QuickScan),
-    ("Quit", Command::Quit),
+    ("Quit ClamAV UI", Command::Quit),
 ];
 
 const SIZE: u32 = 18;
@@ -48,6 +50,7 @@ mod platform {
     };
 
     pub struct Tray {
+        count: std::cell::Cell<usize>,
         _icon: TrayIcon,
         items: Vec<(MenuId, Command)>,
     }
@@ -67,9 +70,18 @@ mod platform {
                 .with_icon_templated(Icon::from_rgba(pixels, SIZE, SIZE)?)
                 .with_menu(Box::new(menu))
                 .build()?;
-            Ok(Self { _icon: icon, items })
+            Ok(Self {
+                count: Default::default(),
+                _icon: icon,
+                items,
+            })
         }
 
+        pub fn unread(&self, count: usize) {
+            if self.count.replace(count) != count {
+                self._icon.set_title((count > 0).then(|| count.to_string()));
+            }
+        }
         pub fn available(&self) -> bool {
             true
         }
@@ -91,7 +103,7 @@ mod platform {
     use ksni::{MenuItem, blocking::TrayMethods, menu::StandardItem};
     use std::sync::mpsc;
 
-    struct Indicator(mpsc::Sender<Command>);
+    struct Indicator(mpsc::Sender<Command>, usize);
 
     impl ksni::Tray for Indicator {
         const MENU_ON_ACTIVATE: bool = true;
@@ -118,7 +130,11 @@ mod platform {
             MENU.into_iter()
                 .map(|(label, command)| {
                     StandardItem {
-                        label: label.into(),
+                        label: if matches!(command, Command::Notifications) && self.1 > 0 {
+                            format!("Notifications ({})", self.1)
+                        } else {
+                            label.into()
+                        },
                         activate: Box::new(move |tray: &mut Self| {
                             let _ = tray.0.send(command);
                         }),
@@ -135,6 +151,7 @@ mod platform {
     }
 
     pub struct Tray {
+        count: std::cell::Cell<usize>,
         handle: ksni::blocking::Handle<Indicator>,
         commands: mpsc::Receiver<Command>,
     }
@@ -142,10 +159,19 @@ mod platform {
     impl Tray {
         pub fn new() -> anyhow::Result<Self> {
             let (sender, commands) = mpsc::channel();
-            let handle = Indicator(sender).spawn()?;
-            Ok(Self { handle, commands })
+            let handle = Indicator(sender, 0).spawn()?;
+            Ok(Self {
+                count: Default::default(),
+                handle,
+                commands,
+            })
         }
 
+        pub fn unread(&self, count: usize) {
+            if self.count.replace(count) != count {
+                let _ = self.handle.update(|tray| tray.1 = count);
+            }
+        }
         pub fn available(&self) -> bool {
             !self.handle.is_closed()
         }

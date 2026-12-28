@@ -2,6 +2,48 @@ use super::*;
 use gpui_kit::component::Disableable;
 
 impl Desktop {
+    pub(super) fn quarantine_finding(&mut self, i: usize, j: usize, cx: &mut Context<Self>) {
+        let f = &self.attempts[i].findings[j];
+        if f.action.is_some() {
+            return;
+        }
+        let path = f.path.clone();
+        let sig = f.sig.clone();
+        let hash = f.hash.clone();
+        let settings = self.settings.clone();
+        self.attempts[i].findings[j].action = Some("Verifying transfer…".into());
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    Vault::open()?.isolate(
+                        &path,
+                        hash.as_deref()
+                            .ok_or_else(|| anyhow::anyhow!("Rescan before quarantine"))?,
+                        &sig,
+                        |copy| scan::confirm_detection(&settings, copy, &sig),
+                    )
+                })
+                .await;
+            let _ = view.update(cx, |s: &mut Desktop, cx| {
+                s.quarantine = load_quarantine();
+                match result {
+                    Ok(()) => {
+                        s.center.resolve(i, j, 2);
+                        s.attempts[i].findings[j].action = Some("Quarantined".into());
+                    }
+                    Err(e) => {
+                        s.attempts[i].findings[j].action = None;
+                        s.notice = e.to_string()
+                    }
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn activity(
         &self,
         t: Palette,
@@ -278,47 +320,7 @@ impl Desktop {
                             let f = &s.attempts[i].findings[j];
                             let result = match action {
                                 "Quarantine" => {
-                                    let path = f.path.clone();
-                                    let sig = f.sig.clone();
-                                    let hash = f.hash.clone();
-                                    let settings = s.settings.clone();
-                                    s.attempts[i].findings[j].action =
-                                        Some("Verifying transfer…".into());
-                                    cx.spawn(async move |view, cx| {
-                                        let result = cx
-                                            .background_executor()
-                                            .spawn(async move {
-                                                Vault::open()?.isolate(
-                                                    &path,
-                                                    hash.as_deref().ok_or_else(|| {
-                                                        anyhow::anyhow!("Rescan before quarantine")
-                                                    })?,
-                                                    &sig,
-                                                    |copy| {
-                                                        scan::confirm_detection(
-                                                            &settings, copy, &sig,
-                                                        )
-                                                    },
-                                                )
-                                            })
-                                            .await;
-                                        let _ = view.update(cx, |s: &mut Desktop, cx| {
-                                            s.quarantine = load_quarantine();
-                                            match result {
-                                                Ok(()) => {
-                                                    s.attempts[i].findings[j].action =
-                                                        Some("Quarantined".into())
-                                                }
-                                                Err(e) => {
-                                                    s.attempts[i].findings[j].action = None;
-                                                    s.notice = e.to_string()
-                                                }
-                                            }
-                                            cx.notify()
-                                        });
-                                    })
-                                    .detach();
-                                    cx.notify();
+                                    s.quarantine_finding(i, j, cx);
                                     return;
                                 }
                                 "Exclude" => {
@@ -338,6 +340,8 @@ impl Desktop {
                                         "Ignored for this scan"
                                     };
                                     s.attempts[i].findings[j].action = Some(message.into());
+                                    s.center
+                                        .resolve(i, j, if action == "Exclude" { 4 } else { 3 });
                                     s.notice = message.into()
                                 }
                                 Err(e) => s.notice = e.to_string(),

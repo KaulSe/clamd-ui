@@ -42,7 +42,9 @@ impl AssetSource for Icons {
     fn load(&self, name: &str) -> Result<Option<Cow<'static, [u8]>>> {
         let path = match name {
             "startup" => "M12 2v10 M6 5a9 9 0 1 0 12 0",
-            "Overview" | "On-Access" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z",
+            "Protection" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z M8 12l3 3 5-6",
+            "Rustinel" => "M2 12h5l3-7 4 14 3-7h5 M4 8a9 9 0 0 1 16 0 M4 16a9 9 0 0 0 16 0",
+            "Overview" => "M12 2 21 6v5q0 7-9 11Q3 18 3 11V6Z",
             "down" => "M5 9l7 7 7-7",
             "document" => "M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4",
             "forward" => "M9 5l7 7-7 7",
@@ -53,6 +55,7 @@ impl AssetSource for Icons {
                 "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M2 12h20"
             }
             "Scheduled Scans" => "M4 5h16v15H4z M8 3v4m8-4v4M4 10h16M9 15h6",
+            "Notifications" => "M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3z M9 20q3 4 6 0",
             "Activity" => "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2",
             "Quarantine" => "M4 10h16v11H4z M7 10V7a5 5 0 0 1 10 0v3M12 15v2",
             "Settings" => {
