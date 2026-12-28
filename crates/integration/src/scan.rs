@@ -23,7 +23,8 @@ pub enum Event {
     File(PathBuf, Option<String>),
     Error(String),
     End(String),
-    Notice(String),
+    UpdateWaiting,
+    UpdateFinished(String),
 }
 /// Keep only a counter, the latest location, and a small sample of warnings between refreshes.
 #[derive(Default)]
@@ -121,6 +122,14 @@ fn request(socket: &Path, cmd: &[u8]) -> Result<Vec<u8>> {
     request_cancelable(socket, cmd, &AtomicBool::new(false))
 }
 fn request_cancelable(socket: &Path, cmd: &[u8], stop: &AtomicBool) -> Result<Vec<u8>> {
+    request_with_timeout(socket, cmd, stop, Duration::from_secs(60))
+}
+fn request_with_timeout(
+    socket: &Path,
+    cmd: &[u8],
+    stop: &AtomicBool,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
     let mut socket = UnixStream::connect(socket)?;
     socket.set_read_timeout(Some(Duration::from_millis(150)))?;
     socket.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -128,10 +137,7 @@ fn request_cancelable(socket: &Path, cmd: &[u8], stop: &AtomicBool) -> Result<Ve
     let start = std::time::Instant::now();
     let mut reply = Vec::new();
     let mut buf = [0; 4096];
-    while !stop.load(Ordering::Relaxed)
-        && start.elapsed() < Duration::from_secs(60)
-        && reply.len() < 1024 * 1024
-    {
+    while !stop.load(Ordering::Relaxed) && start.elapsed() < timeout && reply.len() < 1024 * 1024 {
         match socket.read(&mut buf) {
             Ok(0) => bail!("Incomplete daemon reply"),
             Ok(n) => {
@@ -154,9 +160,14 @@ fn request_cancelable(socket: &Path, cmd: &[u8], stop: &AtomicBool) -> Result<Ve
     bail!("Daemon request interrupted or timed out")
 }
 pub fn daemon_version(s: &Settings) -> Option<String> {
-    request(&s.socket, b"zVERSION\0")
-        .ok()
-        .map(|v| String::from_utf8_lossy(&v).into_owned())
+    request_with_timeout(
+        &s.socket,
+        b"zVERSION\0",
+        &AtomicBool::new(false),
+        Duration::from_secs(1),
+    )
+    .ok()
+    .map(|v| String::from_utf8_lossy(&v).into_owned())
 }
 pub fn version(s: &Settings) -> String {
     daemon_version(s)
@@ -402,27 +413,42 @@ pub fn signature_status(s: &Settings) -> String {
         None => format!("{v} · Signature age unknown"),
     }
 }
-pub fn update(s: &Settings) -> String {
+pub fn update(s: &Settings, on_waiting: impl FnOnce()) -> String {
     match crate::native::updater_running() {
         Ok(true) => return "FreshClam is already running. Refreshed signature status.".into(),
         Ok(false) => (),
         Err(e) => return format!("Cannot verify FreshClam status: {e}"),
     }
+    let daemon_before = if s.standalone {
+        None
+    } else {
+        daemon_version(s)
+    };
     match Command::new(&s.updater).output() {
         Ok(o) if o.status.success() => {
-            if let (Some(disk), Some(active)) = (crate::native::disk_version(s), daemon_version(s))
-                && disk.split('/').nth(1) != active.split('/').nth(1)
+            if let Some(before) = daemon_before
+                && let (Some(disk), active) = (
+                    crate::native::disk_version(s),
+                    daemon_version(s).unwrap_or(before),
+                )
+                && let Some(revision) = database_revision(&disk)
+                && database_revision(&active).is_some_and(|active| active != revision)
             {
+                on_waiting();
                 let config = crate::native::Config::discover();
                 if config.daemon_for(&s.socket)
                     && config.fresh.get("NotifyClamd").is_none_or(|v| v == "no")
+                    && let Err(e) = reload(s)
                 {
-                    return match reload(s) {
-                        Ok(()) => "Signatures downloaded · daemon reload requested".into(),
-                        Err(e) => format!("Signatures downloaded · reload failed: {e}"),
-                    };
+                    return format!("Signatures downloaded · reload failed: {e}");
                 }
-                return "Signatures downloaded · waiting for daemon reload".into();
+                return if wait_for_revision(s, revision, Duration::from_secs(30)) {
+                    format!("Signatures updated · daemon loaded revision {revision}")
+                } else {
+                    format!(
+                        "Signatures downloaded · daemon did not confirm revision {revision} within 30 seconds"
+                    )
+                };
             }
             "Signature check complete".into()
         }
@@ -432,6 +458,24 @@ pub fn update(s: &Settings) -> String {
         ),
         Err(e) => e.to_string(),
     }
+}
+
+fn database_revision(version: &str) -> Option<&str> {
+    version.split('/').nth(1).filter(|v| !v.is_empty())
+}
+
+fn wait_for_revision(s: &Settings, revision: &str, timeout: Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        if daemon_version(s).as_deref().and_then(database_revision) == Some(revision) {
+            return true;
+        }
+        thread::sleep(
+            Duration::from_millis(500)
+                .min(deadline.saturating_duration_since(std::time::Instant::now())),
+        );
+    }
+    false
 }
 
 pub fn confirm_detection(s: &Settings, path: &Path, signature: &str) -> Result<()> {
@@ -473,6 +517,33 @@ mod interruptions {
         io::{BufRead, BufReader},
         os::unix::net::UnixListener,
     };
+    #[test]
+    fn waits_until_daemon_reports_downloaded_revision() {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            socket: tmp.path().join("socket"),
+            ..Default::default()
+        };
+        let server = UnixListener::bind(&settings.socket).unwrap();
+        let worker = thread::spawn(move || {
+            for revision in ["27177", "28224"] {
+                let (mut client, _) = server.accept().unwrap();
+                let mut cmd = vec![];
+                BufReader::new(&client).read_until(0, &mut cmd).unwrap();
+                assert_eq!(cmd, b"zVERSION\0");
+                client
+                    .write_all(format!("ClamAV 1.5.5/{revision}/date\0").as_bytes())
+                    .unwrap();
+            }
+        });
+        assert!(wait_for_revision(
+            &settings,
+            "28224",
+            Duration::from_secs(3)
+        ));
+        worker.join().unwrap();
+    }
+
     #[test]
     fn reload_requires_daemon_acknowledgement() {
         let tmp = tempfile::tempdir().unwrap();

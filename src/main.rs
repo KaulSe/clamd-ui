@@ -137,7 +137,11 @@ impl Desktop {
         self.poll_discovery();
         for _ in 0..2048 {
             let Ok(e) = self.rx.try_recv() else { break };
-            if let Event::Notice(n) = e {
+            if matches!(e, Event::UpdateWaiting) {
+                self.notice = "Signatures downloaded · waiting for daemon reload".into();
+                continue;
+            }
+            if let Event::UpdateFinished(n) = e {
                 self.updating = false;
                 self.invalidate_diagnostics();
                 self.notice = n;
@@ -191,7 +195,7 @@ impl Desktop {
                     a.elapsed = a.start.elapsed();
                     self.active.store(false, Ordering::SeqCst)
                 }
-                Event::Notice(_) => {}
+                Event::UpdateWaiting | Event::UpdateFinished(_) => {}
             }
         }
     }
@@ -248,8 +252,10 @@ impl Desktop {
         let settings = self.settings.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let message = scan::update(&settings);
-            let _ = tx.send(Event::Notice(message));
+            let message = scan::update(&settings, || {
+                let _ = tx.send(Event::UpdateWaiting);
+            });
+            let _ = tx.send(Event::UpdateFinished(message));
         });
         cx.notify();
     }
