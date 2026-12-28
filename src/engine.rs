@@ -165,7 +165,11 @@ impl Desktop {
             panel = panel.child(detail(t, "FreshClam folder", dir))
         }
         for (file, info) in &report.files {
-            panel = panel.child(detail(t, file, info))
+            let mut archive = column().gap_1().child(heading(14.).child(file.clone()));
+            for line in info.lines() {
+                archive = archive.child(t.detail().child(line.to_owned()));
+            }
+            panel = panel.child(t.rule()).child(archive);
         }
         panel
     }

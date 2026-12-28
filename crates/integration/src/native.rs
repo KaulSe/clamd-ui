@@ -205,7 +205,7 @@ fn info(path: &Path) -> Result<String> {
             .any(|key| line.starts_with(key))
         })
         .collect::<Vec<_>>()
-        .join(" · ");
+        .join("\n");
     ensure!(!details.is_empty(), "No archive metadata reported");
     Ok(details)
 }
