@@ -1,10 +1,10 @@
 cask "clamd-ui" do
-  version "0.4.0"
-  sha256 "b649e83957dc58804ffd19320ca4093e4ecb24e0f12de36e5647215807abddb7"
+  version "0.5.0"
+  sha256 "23b6a308f66cb95d6b0684fe2f8b6c1f01d1fb873f784799161185447413dd33"
 
   url "https://github.com/KaulSe/clamd-ui/releases/download/v#{version}/ClamAV-UI-arm64.dmg"
-  name "ClamAV UI"
-  desc "Desktop interface for the local ClamAV scanner"
+  name "Harbor"
+  desc "Desktop ClamAV scanning and optional Rustinel monitoring"
   homepage "https://github.com/KaulSe/clamd-ui"
 
   depends_on :macos

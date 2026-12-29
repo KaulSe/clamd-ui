@@ -5,7 +5,7 @@
 [![macOS and Linux](https://img.shields.io/badge/Desktop-macOS%20%7C%20Linux-56627A?style=flat-square)](../../releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-21875A?style=flat-square)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/KaulSe/clamd-ui?style=flat-square&label=Release)](../../releases/latest)
-[![macOS DMG download size](https://img.shields.io/badge/macOS%20DMG-9.5%20MB-007B6E?style=flat-square)](../../releases/latest/download/ClamAV-UI-arm64.dmg)
+[![macOS DMG download size](https://img.shields.io/badge/macOS%20DMG-9.4%20MB-007B6E?style=flat-square)](../../releases/latest/download/ClamAV-UI-arm64.dmg)
 [![Desktop CI](https://img.shields.io/github/actions/workflow/status/KaulSe/clamd-ui/build.yml?branch=main&style=flat-square&label=Desktop%20CI)](../../actions/workflows/build.yml)
 
 > [!NOTE]
