@@ -74,6 +74,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download platform packages
         uses: actions/download-artifact@v4
         with:
@@ -108,11 +112,16 @@ jobs:
             options+=(--prerelease --latest=false)
           fi
 
+          notes_file="docs/releases/$RELEASE_TAG.md"
+          if [[ -f "$notes_file" ]]; then
+            options+=(--notes-file "$notes_file")
+          else
+            options+=(--generate-notes)
+          fi
+
           gh release create "$RELEASE_TAG" \
             --verify-tag \
-            --title "ClamAV UI $RELEASE_TAG" \
-            --generate-notes \
-            --notes $'> [!NOTE]\n> **Vibe coded by AI.**' \
+            --title "Harbor $RELEASE_TAG" \
             "${options[@]}" \
             release-assets/ClamAV-UI-arm64.dmg \
             release-assets/ClamAV-UI-arm64.dmg.sha256 \
